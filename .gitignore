@@ -1,0 +1,42 @@
+## .NET build outputs
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.nupkg
+*.snupkg
+
+## IDE & editors
+.vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+
+## OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+## Local runtime data & staging
+downloads/
+.vellum/
+*.db
+*.db-wal
+*.db-shm
+*.db.tmp
+*.lock
+
+## Static SQLite build artifacts
+.sqlite-build/
+*.a
+*.lib
+*.obj
+*.o
