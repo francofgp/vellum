@@ -1,6 +1,7 @@
 using System.CommandLine;
 using Vellum.Cli.Commands.Completions;
 using Vellum.Cli.Commands.Doctor;
+using Vellum.Cli.Commands.Manifest;
 
 namespace Vellum.Cli.Commands;
 
@@ -9,7 +10,8 @@ public sealed class VellumRootCommand : RootCommand
     public VellumRootCommand(
         GlobalOptions globalOptions,
         DoctorCommand doctorCommand,
-        CompletionsCommand completionsCommand)
+        CompletionsCommand completionsCommand,
+        ManifestCommand manifestCommand)
         : base("Vellum — offline-first bibliographic catalog search and verified file retrieval.")
     {
         globalOptions.RegisterOn(this);
@@ -17,5 +19,6 @@ public sealed class VellumRootCommand : RootCommand
         completionsCommand.BindRootCommand(this);
         Subcommands.Add(doctorCommand);
         Subcommands.Add(completionsCommand);
+        Subcommands.Add(manifestCommand);
     }
 }

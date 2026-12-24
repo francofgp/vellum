@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Vellum.Cli.Commands;
 using Vellum.Cli.Commands.Completions;
 using Vellum.Cli.Commands.Doctor;
+using Vellum.Cli.Commands.Manifest;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
 using Vellum.Core.Configuration;
@@ -33,6 +34,9 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<GlobalOptions>();
         builder.Services.AddSingleton<DoctorCommand>();
         builder.Services.AddSingleton<CompletionsCommand>();
+        builder.Services.AddSingleton<ManifestInspectCommand>();
+        builder.Services.AddSingleton<ManifestVerifyCommand>();
+        builder.Services.AddSingleton<ManifestCommand>();
         builder.Services.AddSingleton<VellumRootCommand>();
 
         configureServices?.Invoke(builder.Services);
