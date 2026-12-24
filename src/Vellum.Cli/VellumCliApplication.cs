@@ -7,12 +7,14 @@ using Vellum.Cli.Commands.Completions;
 using Vellum.Cli.Commands.Doctor;
 using Vellum.Cli.Commands.Manifest;
 using Vellum.Cli.Commands.Retrieval;
+using Vellum.Cli.Commands.Search;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
 using Vellum.Core.Catalogs;
 using Vellum.Core.Catalogs.Providers;
 using Vellum.Core.Configuration;
 using Vellum.Core.Diagnostics;
+using Vellum.Core.Federation;
 using Vellum.Core.Retrieval;
 
 namespace Vellum.Cli;
@@ -43,6 +45,7 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<ICatalogRecordReader, JsonlCatalogRecordReader>();
         builder.Services.AddSingleton<ICatalogRecordReader, CsvCatalogRecordReader>();
         builder.Services.AddSingleton<GenericCatalogImporter>();
+        builder.Services.AddSingleton<CatalogSearchService>();
 
         builder.Services.AddSingleton(new HttpSecurityOptions());
         builder.Services.AddSingleton(new OpenAlexOptions());
@@ -56,6 +59,7 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<OpenAlexRetrievalService>();
 
         builder.Services.AddSingleton<GlobalOptions>();
+        builder.Services.AddSingleton<SearchCommand>();
         builder.Services.AddSingleton<CatalogListCommand>();
         builder.Services.AddSingleton<CatalogStatusCommand>();
         builder.Services.AddSingleton<CatalogBuildCommand>();
