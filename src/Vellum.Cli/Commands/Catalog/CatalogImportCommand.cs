@@ -17,7 +17,7 @@ public sealed class CatalogImportCommand : BaseCommand
 
     private readonly Argument<string> _fileArgument = new("file")
     {
-        Description = "Path to the local .jsonl, .jsonl.gz, .ndjson, .ndjson.gz, .csv, or .csv.gz dataset."
+        Description = "Path to the local .parquet, .jsonl, .jsonl.gz, .ndjson, .ndjson.gz, .csv, or .csv.gz dataset."
     };
 
     private readonly Option<string> _nameOption = new("--name")
@@ -89,7 +89,7 @@ public sealed class CatalogImportCommand : BaseCommand
         ConsoleStreams streams)
         : base(
             "import",
-            "Import a local JSONL or CSV dataset into a named Catalog.",
+            "Import a local Parquet, JSONL, or CSV dataset into a named Catalog.",
             globalOptions,
             configLoader,
             streams)

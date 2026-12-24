@@ -69,6 +69,15 @@ public sealed record CatalogRemoveResult(
     [property: JsonPropertyName("database_path")] string DatabasePath,
     [property: JsonPropertyName("removed")] bool Removed);
 
+public sealed record CatalogProviderInfo(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("description")] string Description,
+    [property: JsonPropertyName("default_source_url")] string DefaultSourceUrl);
+
+public sealed record CatalogProviderListResult(
+    [property: JsonPropertyName("provider_count")] int ProviderCount,
+    [property: JsonPropertyName("providers")] IReadOnlyList<CatalogProviderInfo> Providers);
+
 public sealed record ColumnMappingOverrides
 {
     public string? Title { get; init; }

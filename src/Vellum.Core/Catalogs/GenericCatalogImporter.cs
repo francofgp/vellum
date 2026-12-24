@@ -52,7 +52,7 @@ public sealed class GenericCatalogImporter
         if (reader is null)
         {
             throw new VellumUsageException(
-                $"Unsupported dataset format for '{Path.GetFileName(fullSourcePath)}'. Supported extensions: .jsonl, .jsonl.gz, .ndjson, .ndjson.gz, .csv, .csv.gz.");
+                $"Unsupported dataset format for '{Path.GetFileName(fullSourcePath)}'. Supported extensions: .parquet, .jsonl, .jsonl.gz, .ndjson, .ndjson.gz, .csv, .csv.gz.");
         }
 
         var stopwatch = Stopwatch.StartNew();

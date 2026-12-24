@@ -116,14 +116,19 @@ public sealed class JsonlCatalogRecordReader : ICatalogRecordReader
                     $"Expected a JSON object on line {lineNumber} of '{Path.GetFileName(filePath)}', found {doc.RootElement.ValueKind}.");
             }
 
-            var fields = new List<CatalogField>();
-            foreach (var property in doc.RootElement.EnumerateObject())
-            {
-                fields.Add(ConvertProperty(property));
-            }
-
-            return fields;
+            return ConvertObjectToFields(doc.RootElement);
         }
+    }
+
+    internal static List<CatalogField> ConvertObjectToFields(JsonElement objectElement)
+    {
+        var fields = new List<CatalogField>();
+        foreach (var property in objectElement.EnumerateObject())
+        {
+            fields.Add(ConvertProperty(property));
+        }
+
+        return fields;
     }
 
     private static CatalogField ConvertProperty(JsonProperty property)
