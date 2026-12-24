@@ -2,12 +2,14 @@ using System.CommandLine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Vellum.Cli.Commands;
+using Vellum.Cli.Commands.Catalog;
 using Vellum.Cli.Commands.Completions;
 using Vellum.Cli.Commands.Doctor;
 using Vellum.Cli.Commands.Manifest;
 using Vellum.Cli.Commands.Retrieval;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
+using Vellum.Core.Catalogs;
 using Vellum.Core.Configuration;
 using Vellum.Core.Diagnostics;
 using Vellum.Core.Retrieval;
@@ -33,6 +35,13 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<VellumConfigLoader>();
         builder.Services.AddSingleton<DoctorService>();
 
+        builder.Services.AddSingleton<ICatalogLockManager, FileCatalogLock>();
+        builder.Services.AddSingleton<CatalogBuilder>();
+        builder.Services.AddSingleton<CatalogRepository>();
+        builder.Services.AddSingleton<ICatalogRecordReader, JsonlCatalogRecordReader>();
+        builder.Services.AddSingleton<ICatalogRecordReader, CsvCatalogRecordReader>();
+        builder.Services.AddSingleton<GenericCatalogImporter>();
+
         builder.Services.AddSingleton(new HttpSecurityOptions());
         builder.Services.AddSingleton(new OpenAlexOptions());
         builder.Services.AddSingleton<IHttpDownloader>(sp =>
@@ -42,6 +51,11 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<OpenAlexRetrievalService>();
 
         builder.Services.AddSingleton<GlobalOptions>();
+        builder.Services.AddSingleton<CatalogListCommand>();
+        builder.Services.AddSingleton<CatalogStatusCommand>();
+        builder.Services.AddSingleton<CatalogImportCommand>();
+        builder.Services.AddSingleton<CatalogRemoveCommand>();
+        builder.Services.AddSingleton<CatalogCommand>();
         builder.Services.AddSingleton<GetCommand>();
         builder.Services.AddSingleton<DoctorCommand>();
         builder.Services.AddSingleton<CompletionsCommand>();

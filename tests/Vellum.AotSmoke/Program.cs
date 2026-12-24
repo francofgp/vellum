@@ -38,6 +38,7 @@ try
 {
     var sqliteVersion = await VerifyCliDoctorAndCompletionsAsync(tempDir);
     await VerifyManifestAndRetrievalSmokeAsync(tempDir);
+    await VerifyCatalogCliSmokeAsync(tempDir);
 
     if (verifyStaticSqlite)
     {
@@ -52,7 +53,7 @@ try
 
     var staticModeLabel = verifyStaticSqlite ? "static-linked" : "bundled";
     Console.WriteLine(
-        $"AOT smoke OK: SQLite {sqliteVersion} ({staticModeLabel}) FTS5+BM25, Parquet.Net columnar (Snappy+Zstd), SharpCompress XZ+TarGz, CLI completions, manifest, and get verified.");
+        $"AOT smoke OK: SQLite {sqliteVersion} ({staticModeLabel}) FTS5+BM25, Parquet.Net columnar (Snappy+Zstd), SharpCompress XZ+TarGz, CLI completions, catalog, manifest, and get verified.");
     return 0;
 }
 catch (Exception ex)
@@ -187,6 +188,95 @@ static async Task VerifyManifestAndRetrievalSmokeAsync(string tempDir)
     if (roundTripped?.Identifier != sampleResult.Identifier)
     {
         throw new InvalidOperationException("RetrievalResult source-gen JSON round-trip mismatch.");
+    }
+}
+
+static async Task VerifyCatalogCliSmokeAsync(string tempDir)
+{
+    var jsonlPath = Path.Combine(tempDir, "smoke-works.jsonl");
+    const string payload =
+        "{\"id\":\"smoke-1\",\"title\":\"Crónica de José Arcadio\",\"authors\":[\"Gabriel García Márquez\"],\"year\":1967,\"doi\":\"https://doi.org/10.1000/SMOKE-1\",\"publisher\":\"Sudamericana\"}\n" +
+        "{\"id\":\"smoke-2\",\"title\":\"A Mathematical Theory of Communication\",\"authors\":\"Claude E. Shannon\",\"year\":1948}\n";
+    await File.WriteAllTextAsync(jsonlPath, payload, Encoding.UTF8);
+
+    using var importStdout = new StringWriter();
+    using var importStderr = new StringWriter();
+    var importExit = await VellumCliApplication.RunAsync(
+        ["catalog", "import", jsonlPath, "--name", "smoke-cat", "--keep-extra", "--json", "--data-dir", tempDir],
+        new ConsoleStreams(importStdout, importStderr, true, true, true));
+
+    if (importExit != CliExitCodes.Success)
+    {
+        throw new InvalidOperationException(
+            $"catalog import exited with {importExit}. stderr={importStderr}");
+    }
+
+    var importResult = JsonSerializer.Deserialize(
+        importStdout.ToString(),
+        VellumJsonContext.Default.CatalogImportResult);
+    if (importResult is null || importResult.WorksImported != 2 || importResult.Catalog.Name != "smoke-cat")
+    {
+        throw new InvalidOperationException($"Unexpected catalog import JSON: {importStdout}");
+    }
+
+    using var statusStdout = new StringWriter();
+    using var statusStderr = new StringWriter();
+    var statusExit = await VellumCliApplication.RunAsync(
+        ["catalog", "status", "--json", "--data-dir", tempDir],
+        new ConsoleStreams(statusStdout, statusStderr, true, true, true));
+
+    if (statusExit != CliExitCodes.Success || statusStderr.ToString().Length > 0)
+    {
+        throw new InvalidOperationException(
+            $"catalog status exited with {statusExit}. stderr={statusStderr}");
+    }
+
+    var statusResult = JsonSerializer.Deserialize(
+        statusStdout.ToString(),
+        VellumJsonContext.Default.CatalogListResult);
+    if (statusResult is null || statusResult.CatalogCount != 1 || statusResult.TotalWorks != 2)
+    {
+        throw new InvalidOperationException($"Unexpected catalog status JSON: {statusStdout}");
+    }
+
+    using var detailStdout = new StringWriter();
+    using var detailStderr = new StringWriter();
+    var detailExit = await VellumCliApplication.RunAsync(
+        ["catalog", "status", "smoke-cat", "--json", "--data-dir", tempDir],
+        new ConsoleStreams(detailStdout, detailStderr, true, true, true));
+
+    if (detailExit != CliExitCodes.Success || detailStderr.ToString().Length > 0)
+    {
+        throw new InvalidOperationException(
+            $"catalog status smoke-cat exited with {detailExit}. stderr={detailStderr}");
+    }
+
+    var detailResult = JsonSerializer.Deserialize(
+        detailStdout.ToString(),
+        VellumJsonContext.Default.CatalogInfo);
+    if (detailResult is null || detailResult.WorkCount != 2)
+    {
+        throw new InvalidOperationException($"Unexpected catalog status detail JSON: {detailStdout}");
+    }
+
+    using var removeStdout = new StringWriter();
+    using var removeStderr = new StringWriter();
+    var removeExit = await VellumCliApplication.RunAsync(
+        ["catalog", "remove", "smoke-cat", "--json", "--data-dir", tempDir],
+        new ConsoleStreams(removeStdout, removeStderr, true, true, true));
+
+    if (removeExit != CliExitCodes.Success || removeStderr.ToString().Length > 0)
+    {
+        throw new InvalidOperationException(
+            $"catalog remove exited with {removeExit}. stderr={removeStderr}");
+    }
+
+    var removeResult = JsonSerializer.Deserialize(
+        removeStdout.ToString(),
+        VellumJsonContext.Default.CatalogRemoveResult);
+    if (removeResult is null || !removeResult.Removed || removeResult.Name != "smoke-cat")
+    {
+        throw new InvalidOperationException($"Unexpected catalog remove JSON: {removeStdout}");
     }
 }
 
