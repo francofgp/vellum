@@ -2,6 +2,7 @@ using System.CommandLine;
 using Vellum.Cli.Commands.Completions;
 using Vellum.Cli.Commands.Doctor;
 using Vellum.Cli.Commands.Manifest;
+using Vellum.Cli.Commands.Retrieval;
 
 namespace Vellum.Cli.Commands;
 
@@ -9,6 +10,7 @@ public sealed class VellumRootCommand : RootCommand
 {
     public VellumRootCommand(
         GlobalOptions globalOptions,
+        GetCommand getCommand,
         DoctorCommand doctorCommand,
         CompletionsCommand completionsCommand,
         ManifestCommand manifestCommand)
@@ -17,6 +19,7 @@ public sealed class VellumRootCommand : RootCommand
         globalOptions.RegisterOn(this);
 
         completionsCommand.BindRootCommand(this);
+        Subcommands.Add(getCommand);
         Subcommands.Add(doctorCommand);
         Subcommands.Add(completionsCommand);
         Subcommands.Add(manifestCommand);
