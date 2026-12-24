@@ -7,5 +7,6 @@
     <Project Path="tests/Vellum.Core.Tests/Vellum.Core.Tests.csproj" />
     <Project Path="tests/Vellum.Cli.Tests/Vellum.Cli.Tests.csproj" />
     <Project Path="tests/Vellum.AotSmoke/Vellum.AotSmoke.csproj" />
+    <Project Path="tests/Vellum.P2pSpike/Vellum.P2pSpike.csproj" />
   </Folder>
 </Solution>
