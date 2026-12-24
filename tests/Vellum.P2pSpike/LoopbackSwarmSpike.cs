@@ -119,7 +119,13 @@ public sealed class LoopbackSwarmHarness : IAsyncDisposable
                 CreatedBy = "Vellum.P2pSpike"
             };
 
-            var fileSource = new TorrentFileSource(bundleDir, ignoreHidden: true);
+            var fileSource = new OrderedTorrentFileSource(
+                "bundle",
+                [
+                    new FileMapping(file1Path, "file1.bin", File1LengthBytes),
+                    new FileMapping(file2Path, "file2.bin", File2LengthBytes),
+                    new FileMapping(file3Path, "file3.bin", File3LengthBytes)
+                ]);
             await creator.CreateAsync(fileSource, torrentPath, cancellationToken);
 
             var torrent = await Torrent.LoadAsync(torrentPath);
@@ -474,6 +480,14 @@ public sealed class LoopbackSwarmHarness : IAsyncDisposable
         catch (UnauthorizedAccessException)
         {
         }
+    }
+
+    private sealed class OrderedTorrentFileSource(string torrentName, IReadOnlyList<FileMapping> files)
+        : ITorrentFileSource
+    {
+        public IEnumerable<FileMapping> Files => files;
+
+        public string TorrentName => torrentName;
     }
 }
 
