@@ -18,6 +18,7 @@ namespace Vellum.Core.Serialization;
 [JsonSerializable(typeof(ManifestFileEntry))]
 [JsonSerializable(typeof(TorrentManifest))]
 [JsonSerializable(typeof(ManifestVerificationResult))]
+[JsonSerializable(typeof(ManifestFetchResult))]
 [JsonSerializable(typeof(OpenAlexWorkResponse))]
 [JsonSerializable(typeof(OpenAlexOpenAccessInfo))]
 [JsonSerializable(typeof(OpenAlexLocation))]

@@ -191,6 +191,31 @@ static async Task VerifyManifestAndRetrievalSmokeAsync(string tempDir)
     {
         throw new InvalidOperationException("RetrievalResult source-gen JSON round-trip mismatch.");
     }
+
+    using var fetchGuardStdout = new StringWriter();
+    using var fetchGuardStderr = new StringWriter();
+    var fetchGuardExit = await VellumCliApplication.RunAsync(
+        ["manifest", "fetch", $"magnet:?xt=urn:btih:{expectedManifest.InfoHashHex}", "--json", "--data-dir", tempDir],
+        new ConsoleStreams(fetchGuardStdout, fetchGuardStderr, true, true, true));
+
+    if (fetchGuardExit != CliExitCodes.UsageError || !string.IsNullOrEmpty(fetchGuardStdout.ToString()))
+    {
+        throw new InvalidOperationException(
+            $"manifest fetch without --peers exited with {fetchGuardExit}. stdout={fetchGuardStdout} stderr={fetchGuardStderr}");
+    }
+
+    var cached = ManifestCacheService.CacheManifest(tempDir, smokeBytes, expectedManifest.InfoHashHex);
+    var fetchResult = ManifestCacheService.ToFetchResult(cached);
+    var roundTrippedFetch = JsonSerializer.Deserialize(
+        JsonSerializer.Serialize(fetchResult, VellumJsonContext.Default.ManifestFetchResult),
+        VellumJsonContext.Default.ManifestFetchResult);
+
+    if (roundTrippedFetch is null ||
+        !string.Equals(roundTrippedFetch.InfoHashHex, expectedManifest.InfoHashHex, StringComparison.Ordinal) ||
+        !File.Exists(roundTrippedFetch.CachedPath))
+    {
+        throw new InvalidOperationException("ManifestFetchResult source-gen JSON round-trip or cache mismatch.");
+    }
 }
 
 static async Task VerifyCatalogCliSmokeAsync(string tempDir)

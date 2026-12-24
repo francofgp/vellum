@@ -20,7 +20,11 @@ public sealed record RetrievalResult(
     [property: JsonPropertyName("size_bytes")] long SizeBytes,
     [property: JsonPropertyName("sha256")] string Sha256,
     [property: JsonPropertyName("origin_url")] string OriginUrl,
-    [property: JsonPropertyName("verified")] bool Verified);
+    [property: JsonPropertyName("verified")] bool Verified,
+    [property: JsonPropertyName("info_hash")] string? InfoHash = null,
+    [property: JsonPropertyName("manifest_file_index")] int? ManifestFileIndex = null,
+    [property: JsonPropertyName("manifest_relative_path")] string? ManifestRelativePath = null,
+    [property: JsonPropertyName("expected_hash")] string? ExpectedHash = null);
 
 public sealed class OpenAlexRetrievalService
 {
