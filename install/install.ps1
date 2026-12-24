@@ -151,6 +151,43 @@ function Add-DirectoryToUserPath {
     return (-not $alreadyPresent)
 }
 
+function Invoke-VellumDownload {
+    param(
+        [string]$Uri,
+        [string]$DestinationPath
+    )
+
+    $parsedUri = [System.Uri]$Uri
+    $request = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($parsedUri)
+    $request.UserAgent = "vellum-installer"
+    $request.AllowAutoRedirect = $true
+    $request.Timeout = 120000
+    $request.ReadWriteTimeout = 120000
+    if ($parsedUri.IsLoopback) {
+        $request.Proxy = $null
+    }
+
+    $response = $request.GetResponse()
+    try {
+        $responseStream = $response.GetResponseStream()
+        try {
+            $fileStream = [System.IO.File]::Create($DestinationPath)
+            try {
+                $responseStream.CopyTo($fileStream)
+            }
+            finally {
+                $fileStream.Dispose()
+            }
+        }
+        finally {
+            $responseStream.Dispose()
+        }
+    }
+    finally {
+        $response.Dispose()
+    }
+}
+
 function Get-FileSha256Hex {
     param([string]$FilePath)
 
@@ -218,8 +255,8 @@ try {
     $checksumsPath = Join-Path $tempDir "SHA256SUMS"
 
     Write-Host "Downloading Vellum $tag ($rid) from $archiveUrl ..."
-    Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
-    Invoke-WebRequest -Uri $checksumsUrl -OutFile $checksumsPath -UseBasicParsing
+    Invoke-VellumDownload -Uri $archiveUrl -DestinationPath $archivePath
+    Invoke-VellumDownload -Uri $checksumsUrl -DestinationPath $checksumsPath
 
     $expectedHash = Get-ExpectedChecksum -ChecksumsPath $checksumsPath -FileName $archiveName
     $actualHash = Get-FileSha256Hex -FilePath $archivePath

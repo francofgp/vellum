@@ -263,6 +263,7 @@ public sealed class ReleasePipelineTests
                     [
                         "-NoProfile",
                         "-NonInteractive",
+                        "-InputFormat", "None",
                         "-ExecutionPolicy", "Bypass",
                         "-File", installerPath,
                         "-Version", "v1.2.3",
@@ -287,6 +288,7 @@ public sealed class ReleasePipelineTests
                     [
                         "-NoProfile",
                         "-NonInteractive",
+                        "-InputFormat", "None",
                         "-ExecutionPolicy", "Bypass",
                         "-File", installerPath,
                         "-Version", "v1.2.3",
@@ -310,6 +312,7 @@ public sealed class ReleasePipelineTests
                     [
                         "-NoProfile",
                         "-NonInteractive",
+                        "-InputFormat", "None",
                         "-ExecutionPolicy", "Bypass",
                         "-File", installerPath,
                         "-Version", "v1.2.3",
