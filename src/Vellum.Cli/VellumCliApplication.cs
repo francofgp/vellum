@@ -4,10 +4,12 @@ using Microsoft.Extensions.Hosting;
 using Vellum.Cli.Commands;
 using Vellum.Cli.Commands.Completions;
 using Vellum.Cli.Commands.Doctor;
+using Vellum.Cli.Commands.Retrieval;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
 using Vellum.Core.Configuration;
 using Vellum.Core.Diagnostics;
+using Vellum.Core.Retrieval;
 
 namespace Vellum.Cli;
 
@@ -30,7 +32,16 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<VellumConfigLoader>();
         builder.Services.AddSingleton<DoctorService>();
 
+        builder.Services.AddSingleton(new HttpSecurityOptions());
+        builder.Services.AddSingleton(new OpenAlexOptions());
+        builder.Services.AddSingleton<IHttpDownloader>(sp =>
+            new SafeHttpDownloader(sp.GetRequiredService<HttpSecurityOptions>()));
+        builder.Services.AddSingleton<ArtifactPublisher>();
+        builder.Services.AddSingleton<OpenAlexClient>();
+        builder.Services.AddSingleton<OpenAlexRetrievalService>();
+
         builder.Services.AddSingleton<GlobalOptions>();
+        builder.Services.AddSingleton<GetCommand>();
         builder.Services.AddSingleton<DoctorCommand>();
         builder.Services.AddSingleton<CompletionsCommand>();
         builder.Services.AddSingleton<VellumRootCommand>();

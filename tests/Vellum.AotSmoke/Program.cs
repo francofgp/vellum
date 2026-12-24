@@ -2,6 +2,7 @@ using System.Text.Json;
 using Vellum.Cli;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
+using Vellum.Core.Retrieval;
 using Vellum.Core.Serialization;
 
 var tempDir = Path.Combine(Path.GetTempPath(), "vellum-aot-smoke", Guid.NewGuid().ToString("N"));
@@ -43,7 +44,40 @@ try
         }
     }
 
-    Console.WriteLine($"AOT smoke OK: SQLite {report.SqliteVersion} FTS5 verified + completions generated.");
+    using var getStdout = new StringWriter();
+    using var getStderr = new StringWriter();
+    var getExit = await VellumCliApplication.RunAsync(
+        ["get", "not-a-valid-doi", "--oa", "--json", "--data-dir", tempDir],
+        new ConsoleStreams(getStdout, getStderr, true, true, true));
+
+    if (getExit != CliExitCodes.UsageError || !string.IsNullOrEmpty(getStdout.ToString()))
+    {
+        Console.Error.WriteLine($"AOT smoke failed: get invalid DOI exited with {getExit}. stdout={getStdout} stderr={getStderr}");
+        return 1;
+    }
+
+    var sampleResult = new RetrievalResult(
+        Identifier: "10.1038/s41586-020-2649-2",
+        Provider: OpenAlexRetrievalService.ProviderName,
+        Title: "Smoke Test Work",
+        ArtifactPath: Path.Combine(tempDir, "10.1038_s41586-020-2649-2.pdf"),
+        FileName: "10.1038_s41586-020-2649-2.pdf",
+        SizeBytes: 128,
+        Sha256: "0000000000000000000000000000000000000000000000000000000000000000",
+        OriginUrl: "https://example.org/paper.pdf",
+        Verified: true);
+
+    var roundTripped = JsonSerializer.Deserialize(
+        JsonSerializer.Serialize(sampleResult, VellumJsonContext.Default.RetrievalResult),
+        VellumJsonContext.Default.RetrievalResult);
+
+    if (roundTripped?.Identifier != sampleResult.Identifier)
+    {
+        Console.Error.WriteLine("AOT smoke failed: RetrievalResult source-gen JSON round-trip mismatch.");
+        return 1;
+    }
+
+    Console.WriteLine($"AOT smoke OK: SQLite {report.SqliteVersion} FTS5 verified + completions + get command verified.");
     return 0;
 }
 finally
