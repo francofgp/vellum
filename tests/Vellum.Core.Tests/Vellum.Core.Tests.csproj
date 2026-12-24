@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Vellum.Core\Vellum.Core.csproj" />
+    <ProjectReference Include="..\Vellum.P2pSpike\Vellum.P2pSpike.csproj" />
   </ItemGroup>
 
   <ItemGroup>

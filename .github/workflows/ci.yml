@@ -22,14 +22,17 @@ jobs:
             os: ubuntu-latest
             rid: linux-x64
             exe: Vellum.AotSmoke
+            p2p_exe: Vellum.P2pSpike
           - name: Windows x64
             os: windows-latest
             rid: win-x64
             exe: Vellum.AotSmoke.exe
+            p2p_exe: Vellum.P2pSpike.exe
           - name: macOS arm64
             os: macos-latest
             rid: osx-arm64
             exe: Vellum.AotSmoke
+            p2p_exe: Vellum.P2pSpike
 
     steps:
       - name: Checkout
@@ -56,3 +59,10 @@ jobs:
       - name: Run Native AOT smoke binary
         shell: bash
         run: ./artifacts/aot-smoke/${{ matrix.exe }}
+
+      - name: Publish Native AOT P2P loopback spike binary
+        run: dotnet publish tests/Vellum.P2pSpike/Vellum.P2pSpike.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -o ./artifacts/p2p-spike
+
+      - name: Run Native AOT P2P loopback spike binary
+        shell: bash
+        run: ./artifacts/p2p-spike/${{ matrix.p2p_exe }}
