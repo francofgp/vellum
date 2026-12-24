@@ -1,0 +1,82 @@
+using System.CommandLine;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Vellum.Cli.Commands;
+using Vellum.Cli.Commands.Completions;
+using Vellum.Cli.Commands.Doctor;
+using Vellum.Cli.Infrastructure;
+using Vellum.Core.Abstractions;
+using Vellum.Core.Configuration;
+using Vellum.Core.Diagnostics;
+
+namespace Vellum.Cli;
+
+public static class VellumCliApplication
+{
+    public static IHost BuildHost(
+        ConsoleStreams? streams = null,
+        IEnvironmentProvider? environment = null,
+        Action<IServiceCollection>? configureServices = null)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            DisableDefaults = true
+        });
+
+        builder.Services.AddSingleton(streams ?? ConsoleStreams.System());
+        builder.Services.AddSingleton(environment ?? new SystemEnvironmentProvider());
+        builder.Services.AddSingleton(TimeProvider.System);
+
+        builder.Services.AddSingleton<VellumConfigLoader>();
+        builder.Services.AddSingleton<DoctorService>();
+
+        builder.Services.AddSingleton<GlobalOptions>();
+        builder.Services.AddSingleton<DoctorCommand>();
+        builder.Services.AddSingleton<CompletionsCommand>();
+        builder.Services.AddSingleton<VellumRootCommand>();
+
+        configureServices?.Invoke(builder.Services);
+
+        return builder.Build();
+    }
+
+    public static async Task<int> RunAsync(
+        string[] args,
+        ConsoleStreams? streams = null,
+        IEnvironmentProvider? environment = null,
+        Action<IServiceCollection>? configureServices = null,
+        CancellationToken cancellationToken = default)
+    {
+        var activeStreams = streams ?? ConsoleStreams.System();
+        using var host = BuildHost(activeStreams, environment, configureServices);
+        var rootCommand = host.Services.GetRequiredService<VellumRootCommand>();
+
+        var parseResult = rootCommand.Parse(args);
+        if (parseResult.Errors.Count > 0)
+        {
+            foreach (var error in parseResult.Errors)
+            {
+                activeStreams.Stderr.WriteLine($"error: {error.Message}");
+            }
+
+            return CliExitCodes.UsageError;
+        }
+
+        var invocationConfig = new InvocationConfiguration
+        {
+            EnableDefaultExceptionHandler = false,
+            Output = activeStreams.Stdout,
+            Error = activeStreams.Stderr
+        };
+
+        try
+        {
+            return await parseResult.InvokeAsync(invocationConfig, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            activeStreams.Stderr.WriteLine("error: Operation cancelled.");
+            return CliExitCodes.Cancelled;
+        }
+    }
+}

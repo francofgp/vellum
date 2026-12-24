@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-aot:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            os: ubuntu-latest
+            rid: linux-x64
+            exe: Vellum.AotSmoke
+          - name: Windows x64
+            os: windows-latest
+            rid: win-x64
+            exe: Vellum.AotSmoke.exe
+          - name: macOS arm64
+            os: macos-latest
+            rid: osx-arm64
+            exe: Vellum.AotSmoke
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install Native AOT prerequisites (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Build
+        run: dotnet build Vellum.slnx -c Release
+
+      - name: Test (xUnit v3 / MTP)
+        run: dotnet test --solution Vellum.slnx -c Release --no-build
+
+      - name: Publish Native AOT smoke binary
+        run: dotnet publish tests/Vellum.AotSmoke/Vellum.AotSmoke.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -o ./artifacts/aot-smoke
+
+      - name: Run Native AOT smoke binary
+        shell: bash
+        run: ./artifacts/aot-smoke/${{ matrix.exe }}
