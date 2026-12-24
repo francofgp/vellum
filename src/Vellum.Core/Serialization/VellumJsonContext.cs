@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Vellum.Core.Catalogs;
 using Vellum.Core.Configuration;
 using Vellum.Core.Diagnostics;
+using Vellum.Core.Federation;
 using Vellum.Core.Manifests;
 using Vellum.Core.Retrieval;
 
@@ -26,6 +27,8 @@ namespace Vellum.Core.Serialization;
 [JsonSerializable(typeof(CatalogImportResult))]
 [JsonSerializable(typeof(CatalogRemoveResult))]
 [JsonSerializable(typeof(ColumnMappingFile))]
+[JsonSerializable(typeof(SearchHit))]
+[JsonSerializable(typeof(SearchResult))]
 public sealed partial class VellumJsonContext : JsonSerializerContext
 {
 }

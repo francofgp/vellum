@@ -174,7 +174,7 @@ public static partial class ColumnMapper
                 continue;
             }
 
-            sb.Append(ch);
+            sb.Append(char.ToUpperInvariant(ch));
         }
 
         return sb.Length == 0 ? null : sb.ToString();

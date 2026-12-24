@@ -13,6 +13,7 @@ using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
 using Vellum.Core.Bencode;
 using Vellum.Core.Diagnostics;
+using Vellum.Core.Federation;
 using Vellum.Core.Manifests;
 using Vellum.Core.Retrieval;
 using Vellum.Core.Serialization;
@@ -53,7 +54,7 @@ try
 
     var staticModeLabel = verifyStaticSqlite ? "static-linked" : "bundled";
     Console.WriteLine(
-        $"AOT smoke OK: SQLite {sqliteVersion} ({staticModeLabel}) FTS5+BM25, Parquet.Net columnar (Snappy+Zstd), SharpCompress XZ+TarGz, CLI completions, catalog, manifest, and get verified.");
+        $"AOT smoke OK: SQLite {sqliteVersion} ({staticModeLabel}) FTS5+BM25, Parquet.Net columnar (Snappy+Zstd), SharpCompress XZ+TarGz, CLI completions, catalog, search, manifest, and get verified.");
     return 0;
 }
 catch (Exception ex)
@@ -257,6 +258,53 @@ static async Task VerifyCatalogCliSmokeAsync(string tempDir)
     if (detailResult is null || detailResult.WorkCount != 2)
     {
         throw new InvalidOperationException($"Unexpected catalog status detail JSON: {detailStdout}");
+    }
+
+    using var searchFtsStdout = new StringWriter();
+    using var searchFtsStderr = new StringWriter();
+    var searchFtsExit = await VellumCliApplication.RunAsync(
+        ["search", "jose", "--json", "--data-dir", tempDir],
+        new ConsoleStreams(searchFtsStdout, searchFtsStderr, true, true, true));
+
+    if (searchFtsExit != CliExitCodes.Success || searchFtsStderr.ToString().Length > 0)
+    {
+        throw new InvalidOperationException(
+            $"search jose exited with {searchFtsExit}. stderr={searchFtsStderr}");
+    }
+
+    var searchFtsResult = JsonSerializer.Deserialize(
+        searchFtsStdout.ToString(),
+        VellumJsonContext.Default.SearchResult);
+    if (searchFtsResult is null ||
+        searchFtsResult.TotalReturned != 1 ||
+        searchFtsResult.Hits[0].Catalog != "smoke-cat" ||
+        searchFtsResult.Hits[0].MatchMode != SearchMatchModes.Fts5 ||
+        searchFtsResult.Hits[0].Score <= 0.0)
+    {
+        throw new InvalidOperationException($"Unexpected search FTS5 JSON: {searchFtsStdout}");
+    }
+
+    using var searchDoiStdout = new StringWriter();
+    using var searchDoiStderr = new StringWriter();
+    var searchDoiExit = await VellumCliApplication.RunAsync(
+        ["search", "https://doi.org/10.1000/SMOKE-1", "--json", "--data-dir", tempDir],
+        new ConsoleStreams(searchDoiStdout, searchDoiStderr, true, true, true));
+
+    if (searchDoiExit != CliExitCodes.Success || searchDoiStderr.ToString().Length > 0)
+    {
+        throw new InvalidOperationException(
+            $"search DOI exited with {searchDoiExit}. stderr={searchDoiStderr}");
+    }
+
+    var searchDoiResult = JsonSerializer.Deserialize(
+        searchDoiStdout.ToString(),
+        VellumJsonContext.Default.SearchResult);
+    if (searchDoiResult is null ||
+        searchDoiResult.TotalReturned != 1 ||
+        searchDoiResult.Hits[0].MatchMode != SearchMatchModes.Identifier ||
+        searchDoiResult.Hits[0].Doi != "10.1000/smoke-1")
+    {
+        throw new InvalidOperationException($"Unexpected search Identifier JSON: {searchDoiStdout}");
     }
 
     using var removeStdout = new StringWriter();
