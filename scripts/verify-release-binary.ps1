@@ -22,6 +22,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+Microsoft.PowerShell.Core\Import-Module Microsoft.PowerShell.Management -ErrorAction Stop
+Microsoft.PowerShell.Core\Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
+
 $FullBinaryPath = [System.IO.Path]::GetFullPath($BinaryPath)
 if (-not (Test-Path -LiteralPath $FullBinaryPath)) {
     throw "Binary not found: $FullBinaryPath"

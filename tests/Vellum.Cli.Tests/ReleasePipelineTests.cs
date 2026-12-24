@@ -254,6 +254,16 @@ public sealed class ReleasePipelineTests
             ]);
             var multiFileHash = ComputeSha256Hex(multiFileZipBytes);
 
+            // Prepend a temp directory with an extensionless 'Write-Host' file to PATH to guard
+            // against Windows PowerShell 5.1 resolving unloaded built-in cmdlets to PATH entries.
+            var shadowBinDir = Path.Combine(tempDir, "shadow-bin");
+            Directory.CreateDirectory(shadowBinDir);
+            await File.WriteAllBytesAsync(Path.Combine(shadowBinDir, "Write-Host"), [], cancellationToken);
+            var shadowedEnv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["PATH"] = $"{shadowBinDir}{Path.PathSeparator}{Environment.GetEnvironmentVariable("PATH") ?? string.Empty}"
+            };
+
             // 1. Happy path: valid archive + matching SHA256SUMS
             var installDirOk = Path.Combine(tempDir, "install-ok");
             await using (var server = CreateReleaseServer(archiveName, validZipBytes, $"{validHash}  {archiveName}\n"))
@@ -272,9 +282,12 @@ public sealed class ReleasePipelineTests
                         "-NoPathUpdate"
                     ],
                     repoRoot,
-                    cancellationToken);
+                    cancellationToken,
+                    shadowedEnv);
 
                 Assert.True(runOk.ExitCode == 0, $"install.ps1 failed (exit={runOk.ExitCode}):\nSTDOUT:\n{runOk.Stdout}\nSTDERR:\n{runOk.Stderr}");
+                Assert.Contains("Verified SHA-256:", runOk.Stdout, StringComparison.Ordinal);
+                Assert.Contains("Installed Vellum", runOk.Stdout, StringComparison.Ordinal);
                 Assert.True(File.Exists(Path.Combine(installDirOk, "vellum.exe")));
             }
 
@@ -297,7 +310,8 @@ public sealed class ReleasePipelineTests
                         "-NoPathUpdate"
                     ],
                     repoRoot,
-                    cancellationToken);
+                    cancellationToken,
+                    shadowedEnv);
 
                 Assert.NotEqual(0, runBad.ExitCode);
                 Assert.False(File.Exists(Path.Combine(installDirTampered, "vellum.exe")));
@@ -321,7 +335,8 @@ public sealed class ReleasePipelineTests
                         "-NoPathUpdate"
                     ],
                     repoRoot,
-                    cancellationToken);
+                    cancellationToken,
+                    shadowedEnv);
 
                 Assert.NotEqual(0, runSidecar.ExitCode);
                 Assert.False(File.Exists(Path.Combine(installDirSidecar, "vellum.exe")));
@@ -600,7 +615,8 @@ public sealed class ReleasePipelineTests
         string fileName,
         IReadOnlyList<string> arguments,
         string workingDirectory,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? environmentOverrides = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -616,6 +632,14 @@ public sealed class ReleasePipelineTests
         foreach (var arg in arguments)
         {
             startInfo.ArgumentList.Add(arg);
+        }
+
+        if (environmentOverrides is not null)
+        {
+            foreach (var (key, value) in environmentOverrides)
+            {
+                startInfo.Environment[key] = value;
+            }
         }
 
         using var process = Process.Start(startInfo)

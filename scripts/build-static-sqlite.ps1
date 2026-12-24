@@ -19,6 +19,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+Microsoft.PowerShell.Core\Import-Module Microsoft.PowerShell.Management -ErrorAction Stop
+Microsoft.PowerShell.Core\Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
+
 $SqliteVersion = "3.55.0"
 $AmalgamationName = "sqlite-amalgamation-3550000"
 $DownloadUrl = "https://www.sqlite.org/2026/$AmalgamationName.zip"
