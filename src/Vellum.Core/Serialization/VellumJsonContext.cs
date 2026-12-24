@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using Vellum.Core.Configuration;
 using Vellum.Core.Diagnostics;
+using Vellum.Core.Manifests;
+using Vellum.Core.Retrieval;
 
 namespace Vellum.Core.Serialization;
 
@@ -11,6 +13,13 @@ namespace Vellum.Core.Serialization;
 [JsonSerializable(typeof(VellumConfigFile))]
 [JsonSerializable(typeof(DoctorReport))]
 [JsonSerializable(typeof(DoctorCheck))]
+[JsonSerializable(typeof(ManifestFileEntry))]
+[JsonSerializable(typeof(TorrentManifest))]
+[JsonSerializable(typeof(ManifestVerificationResult))]
+[JsonSerializable(typeof(OpenAlexWorkResponse))]
+[JsonSerializable(typeof(OpenAlexOpenAccessInfo))]
+[JsonSerializable(typeof(OpenAlexLocation))]
+[JsonSerializable(typeof(RetrievalResult))]
 public sealed partial class VellumJsonContext : JsonSerializerContext
 {
 }
