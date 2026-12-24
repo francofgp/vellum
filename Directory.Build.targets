@@ -1,0 +1,55 @@
+<Project>
+  <PropertyGroup Condition="'$(VellumStaticSqlite)' == 'true' and '$(PublishAot)' == 'true' and '$(OutputType)' == 'Exe'">
+    <_VellumSqliteRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_VellumSqliteRid>
+    <_VellumSqliteRid Condition="'$(_VellumSqliteRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_VellumSqliteRid>
+    <_VellumSqliteArchiveName>libe_sqlite3.a</_VellumSqliteArchiveName>
+    <_VellumSqliteArchiveName Condition="$(_VellumSqliteRid.StartsWith('win-'))">e_sqlite3.lib</_VellumSqliteArchiveName>
+
+    <_VellumStaticSqliteLibPath Condition="'$(VellumStaticSqliteLib)' != '' and $([System.IO.Path]::IsPathRooted('$(VellumStaticSqliteLib)'))">$(VellumStaticSqliteLib)</_VellumStaticSqliteLibPath>
+    <_VellumStaticSqliteLibPath Condition="'$(_VellumStaticSqliteLibPath)' == '' and '$(VellumStaticSqliteLib)' != '' and Exists('$(MSBuildProjectDirectory)/$(VellumStaticSqliteLib)')">$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/$(VellumStaticSqliteLib)'))</_VellumStaticSqliteLibPath>
+    <_VellumStaticSqliteLibPath Condition="'$(_VellumStaticSqliteLibPath)' == '' and '$(VellumStaticSqliteLib)' != ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)/$(VellumStaticSqliteLib)'))</_VellumStaticSqliteLibPath>
+    <_VellumStaticSqliteLibPath Condition="'$(_VellumStaticSqliteLibPath)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory).sqlite-build/$(_VellumSqliteRid)/$(_VellumSqliteArchiveName)'))</_VellumStaticSqliteLibPath>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(VellumStaticSqlite)' == 'true' and '$(PublishAot)' == 'true' and '$(OutputType)' == 'Exe'">
+    <DirectPInvoke Include="e_sqlite3" />
+    <NativeLibrary Include="$(_VellumStaticSqliteLibPath)" />
+  </ItemGroup>
+
+  <!--
+    Workaround for upstream aloneguid/parquet-dotnet#626 (Parquet.Net 6.1.0):
+    Expand all trim/AOT warnings individually (TrimmerSingleWarn=false) for every assembly
+    except Parquet itself, eliminate Parquet's two IL2070 trim warnings via ILLink
+    substitutions (so IL2104 remains fatal everywhere), and roll up Parquet's single remaining
+    upstream IL3050 in ParquetClrSchemaExtensions.GetNullable(Type) into IL3053 scoped
+    exclusively to Parquet.
+  -->
+  <Target Name="_ConfigureParquetNativeAot"
+          AfterTargets="ComputeIlcCompileInputs"
+          BeforeTargets="WriteIlcRspFileForCompilation"
+          Condition="'$(PublishAot)' == 'true' and '$(OutputType)' == 'Exe'">
+    <PropertyGroup>
+      <_HasParquetAssembly Condition="@(_IlcManagedInputAssemblies->AnyHaveMetadataValue('Filename', 'Parquet'))">true</_HasParquetAssembly>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_HasParquetAssembly)' == 'true'">
+      <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_HasParquetAssembly)' == 'true'">
+      <_IlcManagedInputAssemblies Update="@(_IlcManagedInputAssemblies)" Condition="'%(Filename)' != 'Parquet'">
+        <TrimmerSingleWarn>false</TrimmerSingleWarn>
+      </_IlcManagedInputAssemblies>
+      <_IlcManagedInputAssemblies Update="@(_IlcManagedInputAssemblies)" Condition="'%(Filename)' == 'Parquet'">
+        <TrimmerSingleWarn>true</TrimmerSingleWarn>
+      </_IlcManagedInputAssemblies>
+      <IlcArg Include="--substitution:$(MSBuildThisFileDirectory)build/Parquet.ILLink.Substitutions.xml" />
+      <IlcArg Include="--nowarn:IL3053" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_ValidateVellumStaticSqliteLib"
+          BeforeTargets="IlcCompile;LinkNative"
+          Condition="'$(VellumStaticSqlite)' == 'true' and '$(PublishAot)' == 'true' and '$(OutputType)' == 'Exe'">
+    <Error Condition="!Exists('$(_VellumStaticSqliteLibPath)')"
+           Text="Static SQLite archive not found at '$(_VellumStaticSqliteLibPath)'. Build it first using scripts/build-static-sqlite.ps1 (Windows) or scripts/build-static-sqlite.sh (Linux/macOS), or pass -p:VellumStaticSqliteLib=&lt;path&gt;." />
+  </Target>
+</Project>

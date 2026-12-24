@@ -7,5 +7,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Condition="'$(VellumStaticSqlite)' != 'true'" />
+    <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" Condition="'$(VellumStaticSqlite)' == 'true'" />
   </ItemGroup>
 </Project>

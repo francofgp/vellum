@@ -9,4 +9,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Vellum.Cli\Vellum.Cli.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Parquet.Net" />
+    <PackageReference Include="SharpCompress" />
+  </ItemGroup>
 </Project>

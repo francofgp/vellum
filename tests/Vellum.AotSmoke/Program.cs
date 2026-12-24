@@ -1,13 +1,73 @@
+using System.Formats.Tar;
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Parquet;
+using Parquet.Schema;
+using SharpCompress.Compressors.Xz;
+using SharpCompress.Readers;
 using Vellum.Cli;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
+using Vellum.Core.Diagnostics;
 using Vellum.Core.Serialization;
+
+var verifyStaticSqlite = false;
+foreach (var arg in args)
+{
+    if (string.Equals(arg, "--verify-static-sqlite", StringComparison.Ordinal))
+    {
+        verifyStaticSqlite = true;
+    }
+    else
+    {
+        Console.Error.WriteLine($"AOT smoke failed: unknown argument '{arg}'.");
+        return 2;
+    }
+}
 
 var tempDir = Path.Combine(Path.GetTempPath(), "vellum-aot-smoke", Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(tempDir);
 
 try
+{
+    var sqliteVersion = await VerifyCliDoctorAndCompletionsAsync(tempDir);
+
+    if (verifyStaticSqlite)
+    {
+        VerifyStaticSqlitePackaging();
+    }
+
+    VerifySqliteFts5Bm25Catalog(tempDir, verifyStaticSqlite);
+    await VerifyParquetColumnarRoundTripAsync(tempDir, CompressionMethod.Snappy);
+    await VerifyParquetColumnarRoundTripAsync(tempDir, CompressionMethod.Zstd);
+    VerifyParquetNullablePrimitiveSchemas();
+    VerifySharpCompressXzAndGzip();
+
+    var staticModeLabel = verifyStaticSqlite ? "static-linked" : "bundled";
+    Console.WriteLine(
+        $"AOT smoke OK: SQLite {sqliteVersion} ({staticModeLabel}) FTS5+BM25, Parquet.Net columnar (Snappy+Zstd), SharpCompress XZ+TarGz, and CLI completions verified.");
+    return 0;
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine($"AOT smoke failed: {ex}");
+    return 1;
+}
+finally
+{
+    try
+    {
+        Directory.Delete(tempDir, recursive: true);
+    }
+    catch (IOException)
+    {
+    }
+}
+
+static async Task<string> VerifyCliDoctorAndCompletionsAsync(string tempDir)
 {
     using var doctorStdout = new StringWriter();
     using var doctorStderr = new StringWriter();
@@ -17,15 +77,14 @@ try
 
     if (doctorExit != CliExitCodes.Success)
     {
-        Console.Error.WriteLine($"AOT smoke failed: doctor exited with {doctorExit}. stderr={doctorStderr}");
-        return 1;
+        throw new InvalidOperationException(
+            $"doctor exited with {doctorExit}. stderr={doctorStderr}");
     }
 
     var report = JsonSerializer.Deserialize(doctorStdout.ToString(), VellumJsonContext.Default.DoctorReport);
-    if (report is null || !report.Healthy || !report.Fts5Available)
+    if (report is null || !report.Healthy || !report.Fts5Available || string.IsNullOrWhiteSpace(report.SqliteVersion))
     {
-        Console.Error.WriteLine($"AOT smoke failed: unhealthy doctor report: {doctorStdout}");
-        return 1;
+        throw new InvalidOperationException($"Unhealthy doctor report: {doctorStdout}");
     }
 
     foreach (var shell in new[] { "bash", "zsh", "pwsh", "fish" })
@@ -38,21 +97,365 @@ try
 
         if (compExit != CliExitCodes.Success || string.IsNullOrWhiteSpace(compStdout.ToString()))
         {
-            Console.Error.WriteLine($"AOT smoke failed: completions {shell} exited with {compExit}. stderr={compStderr}");
-            return 1;
+            throw new InvalidOperationException(
+                $"completions {shell} exited with {compExit}. stderr={compStderr}");
         }
     }
 
-    Console.WriteLine($"AOT smoke OK: SQLite {report.SqliteVersion} FTS5 verified + completions generated.");
-    return 0;
+    return report.SqliteVersion;
 }
-finally
+
+static void VerifyStaticSqlitePackaging()
 {
-    try
+    var baseDir = AppContext.BaseDirectory;
+    var forbiddenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        Directory.Delete(tempDir, recursive: true);
+        "e_sqlite3.dll",
+        "libe_sqlite3.so",
+        "libe_sqlite3.dylib",
+        "sqlite3.dll",
+        "libsqlite3.so",
+        "libsqlite3.dylib"
+    };
+
+    var leakedLibraries = Directory
+        .EnumerateFiles(baseDir, "*", SearchOption.AllDirectories)
+        .Where(path =>
+        {
+            var fileName = Path.GetFileName(path);
+            if (forbiddenNames.Contains(fileName))
+            {
+                return true;
+            }
+
+            return fileName.Contains("sqlite3", StringComparison.OrdinalIgnoreCase)
+                   && (fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                       || fileName.EndsWith(".so", StringComparison.OrdinalIgnoreCase)
+                       || fileName.EndsWith(".dylib", StringComparison.OrdinalIgnoreCase));
+        })
+        .ToList();
+
+    if (leakedLibraries.Count > 0)
+    {
+        throw new InvalidOperationException(
+            $"Static SQLite verification failed: found loose native SQLite libraries under '{baseDir}': {string.Join(", ", leakedLibraries)}");
     }
-    catch (IOException)
+}
+
+static void VerifySqliteFts5Bm25Catalog(string tempDir, bool verifyStaticCompileOptions)
+{
+    DoctorService.EnsureSqliteInitialized();
+
+    var catalogPath = Path.Combine(tempDir, "smoke-catalog.db");
+    using var connection = new SqliteConnection($"Data Source={catalogPath};Pooling=False");
+    connection.Open();
+
+    if (verifyStaticCompileOptions)
     {
+        var compileOptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var pragmaCmd = connection.CreateCommand())
+        {
+            pragmaCmd.CommandText = "PRAGMA compile_options;";
+            using var reader = pragmaCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                compileOptions.Add(reader.GetString(0));
+            }
+        }
+
+        foreach (var requiredOption in new[] { "ENABLE_FTS5", "OMIT_LOAD_EXTENSION", "THREADSAFE=1" })
+        {
+            if (!compileOptions.Contains(requiredOption))
+            {
+                throw new InvalidOperationException(
+                    $"Static SQLite missing expected compile option '{requiredOption}'.");
+            }
+        }
+
+        var extensionBlocked = false;
+        try
+        {
+            connection.EnableExtensions(true);
+        }
+        catch (SqliteException)
+        {
+            extensionBlocked = true;
+        }
+
+        if (!extensionBlocked)
+        {
+            throw new InvalidOperationException(
+                "Expected EnableExtensions(true) to fail when SQLITE_OMIT_LOAD_EXTENSION is enabled.");
+        }
+    }
+
+    using (var schemaCmd = connection.CreateCommand())
+    {
+        schemaCmd.CommandText =
+            """
+            CREATE TABLE works (
+                id            INTEGER PRIMARY KEY,
+                external_id   TEXT,
+                title         TEXT NOT NULL,
+                authors       TEXT,
+                year          INTEGER,
+                doi           TEXT,
+                isbn          TEXT
+            );
+
+            CREATE VIRTUAL TABLE works_fts USING fts5(
+                title,
+                authors,
+                content='works',
+                content_rowid='id',
+                tokenize='unicode61 remove_diacritics 2'
+            );
+
+            INSERT INTO works (id, external_id, title, authors, year, doi, isbn) VALUES
+                (1, 'work-1', 'On Formally Undecidable Propositions of Principia Mathematica', 'Kurt Gödel', 1931, '10.1007/bf01700692', NULL),
+                (2, 'work-2', 'Gödel, Escher, Bach: An Eternal Golden Braid', 'Douglas R. Hofstadter', 1979, NULL, '9780465026562'),
+                (3, 'work-3', 'A Mathematical Theory of Communication', 'Claude E. Shannon', 1948, '10.1002/j.1538-7305.1948.tb01338.x', NULL);
+
+            INSERT INTO works_fts(works_fts) VALUES('rebuild');
+            INSERT INTO works_fts(works_fts) VALUES('integrity-check');
+            """;
+        schemaCmd.ExecuteNonQuery();
+    }
+
+    var results = new List<(long Id, string Title, double Rank)>();
+    using (var queryCmd = connection.CreateCommand())
+    {
+        queryCmd.CommandText =
+            """
+            SELECT w.id, w.title, bm25(works_fts, 2.0, 1.0) AS rank
+            FROM works_fts
+            JOIN works w ON w.id = works_fts.rowid
+            WHERE works_fts MATCH '"godel"'
+            ORDER BY rank ASC;
+            """;
+        using var reader = queryCmd.ExecuteReader();
+        while (reader.Read())
+        {
+            results.Add((reader.GetInt64(0), reader.GetString(1), reader.GetDouble(2)));
+        }
+    }
+
+    if (results.Count != 2)
+    {
+        throw new InvalidOperationException(
+            $"Expected 2 FTS5 matches for diacritic-folded query 'godel', got {results.Count}.");
+    }
+
+    if (results[0].Id != 2 || results[1].Id != 1)
+    {
+        throw new InvalidOperationException(
+            $"Unexpected BM25 ranking order: [{results[0].Id} ({results[0].Rank.ToString(CultureInfo.InvariantCulture)}), {results[1].Id} ({results[1].Rank.ToString(CultureInfo.InvariantCulture)})].");
+    }
+
+    if (!(results[0].Rank < results[1].Rank && results[1].Rank < 0.0))
+    {
+        throw new InvalidOperationException(
+            $"Expected strictly increasing negative BM25 scores, got {results[0].Rank} and {results[1].Rank}.");
+    }
+}
+
+static async Task VerifyParquetColumnarRoundTripAsync(string tempDir, CompressionMethod compression)
+{
+    var idField = new DataField<long>("id");
+    var titleField = new DataField<string>("title");
+    var authorsField = new DataField<string>("authors", nullable: true);
+    var yearField = new DataField<int?>("year");
+    var doiField = new DataField<string>("doi", nullable: true);
+
+    var schema = new ParquetSchema(idField, titleField, authorsField, yearField, doiField);
+
+    long[] expectedIds = [101L, 102L, 103L];
+    string[] expectedTitles =
+    [
+        "On Formally Undecidable Propositions",
+        "Gödel, Escher, Bach",
+        "A Mathematical Theory of Communication"
+    ];
+    string?[] expectedAuthors =
+    [
+        "Kurt Gödel",
+        "Douglas R. Hofstadter",
+        null
+    ];
+    int?[] expectedYears = [1931, 1979, null];
+    string?[] expectedDois =
+    [
+        "10.1007/bf01700692",
+        null,
+        "10.1002/j.1538-7305.1948.tb01338.x"
+    ];
+
+    var parquetPath = Path.Combine(tempDir, $"works-{compression}.parquet");
+    var options = new ParquetOptions { CompressionMethod = compression };
+
+    await using (var writeStream = File.Create(parquetPath))
+    await using (var writer = await ParquetWriter.CreateAsync(schema, writeStream, options))
+    using (var rowGroupWriter = writer.CreateRowGroup())
+    {
+        await rowGroupWriter.WriteAsync(idField, new ReadOnlyMemory<long>(expectedIds));
+        await rowGroupWriter.WriteAsync(titleField, expectedTitles);
+        await rowGroupWriter.WriteAsync(authorsField, expectedAuthors);
+        await rowGroupWriter.WriteAsync(yearField, new ReadOnlyMemory<int?>(expectedYears));
+        await rowGroupWriter.WriteAsync(doiField, expectedDois);
+    }
+
+    await using var reader = await ParquetReader.CreateAsync(parquetPath, options);
+    if (reader.RowGroupCount != 1)
+    {
+        throw new InvalidOperationException(
+            $"Expected 1 Parquet row group ({compression}), got {reader.RowGroupCount}.");
+    }
+
+    var fields = reader.Schema.GetDataFields();
+    if (fields.Length != 5)
+    {
+        throw new InvalidOperationException(
+            $"Expected 5 Parquet data fields ({compression}), got {fields.Length}.");
+    }
+
+    using var rowGroupReader = reader.OpenRowGroupReader(0);
+    if (rowGroupReader.RowCount != expectedIds.Length)
+    {
+        throw new InvalidOperationException(
+            $"Expected {expectedIds.Length} Parquet rows ({compression}), got {rowGroupReader.RowCount}.");
+    }
+
+    var actualIds = new long[rowGroupReader.RowCount];
+    var actualTitles = new string?[rowGroupReader.RowCount];
+    var actualAuthors = new string?[rowGroupReader.RowCount];
+    var actualYears = new int?[rowGroupReader.RowCount];
+    var actualDois = new string?[rowGroupReader.RowCount];
+
+    await rowGroupReader.ReadAsync(fields[0], actualIds.AsMemory());
+    await rowGroupReader.ReadAsync(fields[1], actualTitles.AsMemory());
+    await rowGroupReader.ReadAsync(fields[2], actualAuthors.AsMemory());
+    await rowGroupReader.ReadAsync(fields[3], actualYears.AsMemory());
+    await rowGroupReader.ReadAsync(fields[4], actualDois.AsMemory());
+
+    for (var i = 0; i < expectedIds.Length; i++)
+    {
+        if (actualIds[i] != expectedIds[i]
+            || !string.Equals(actualTitles[i], expectedTitles[i], StringComparison.Ordinal)
+            || !string.Equals(actualAuthors[i], expectedAuthors[i], StringComparison.Ordinal)
+            || actualYears[i] != expectedYears[i]
+            || !string.Equals(actualDois[i], expectedDois[i], StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Parquet row mismatch at index {i} ({compression}): " +
+                $"actual=({actualIds[i]}, '{actualTitles[i]}', '{actualAuthors[i]}', {actualYears[i]}, '{actualDois[i]}').");
+        }
+    }
+}
+
+static void VerifyParquetNullablePrimitiveSchemas()
+{
+    // Verify Parquet.Schema.DataField construction across all Parquet nullable
+    // value types under Native AOT (guards against MissingMetadataException in GetNullable).
+    Type[] parquetValueTypes =
+    [
+        typeof(bool),
+        typeof(byte),
+        typeof(sbyte),
+        typeof(short),
+        typeof(ushort),
+        typeof(int),
+        typeof(uint),
+        typeof(long),
+        typeof(ulong),
+        typeof(float),
+        typeof(double),
+        typeof(decimal),
+        typeof(DateTime),
+        typeof(DateOnly),
+        typeof(TimeOnly),
+        typeof(Guid)
+    ];
+
+    foreach (var clrType in parquetValueTypes)
+    {
+        var field = new DataField($"col_{clrType.Name}", clrType, isNullable: true);
+        if (!field.IsNullable || field.ClrNullableIfHasNullsType is null)
+        {
+            throw new InvalidOperationException(
+                $"Unexpected DataField metadata for nullable {clrType.Name}.");
+        }
+    }
+}
+
+static void VerifySharpCompressXzAndGzip()
+{
+    const string expectedJsonl =
+        "{\"title\":\"On Formally Undecidable Propositions\",\"authors\":\"Kurt Gödel\",\"year\":1931,\"doi\":\"10.1007/bf01700692\"}\n" +
+        "{\"title\":\"A Mathematical Theory of Communication\",\"authors\":\"Claude E. Shannon\",\"year\":1948,\"doi\":\"10.1002/j.1538-7305.1948.tb01338.x\"}\n";
+
+    // Authentic XZ-compressed UTF-8 fixture matching expectedJsonl (created with `xz -z -c --format=xz -6`).
+    const string xzFixtureBase64 =
+        "/Td6WFoAAATm1rRGBMDFAfgBIQEWAAAAAAAAAMQgNqngAPcAvV0APYiKhtRU6d03eNVbp/awkIPELTT08v7dLj61WVvWIQ587Z+TnFwKKSCaZNNMo0uHZK5QHspjY7UD8BCKMzfGifWdM1uIIRSpHpQBiLRUFiDWIGCxWJlJ9JyE3KLdjyN1EIArfnLKmWaJlpFGIuZad7G8+nav9rlE4vnAoEBA2kQPR8skJVPpMAswv/v5Bhyfe4CyE/L1hN0trDgC/D264TnWqLVctIKezAe+0puAcb0jSC/K6oZnU3+GPqAAAAAAAKHE3jLZ4KTCAAHhAfgBAAA1YT1hscRn+wIAAAAABFla";
+
+    var xzBytes = Convert.FromBase64String(xzFixtureBase64);
+    using (var probeStream = new MemoryStream(xzBytes, writable: false))
+    {
+        if (!XZStream.IsXZStream(probeStream))
+        {
+            throw new InvalidOperationException("SharpCompress XZStream.IsXZStream returned false for valid XZ fixture.");
+        }
+    }
+
+    string extractedXzText;
+    using (var inputStream = new MemoryStream(xzBytes, writable: false))
+    using (var xzStream = new XZStream(inputStream))
+    using (var reader = new StreamReader(xzStream, Encoding.UTF8))
+    {
+        extractedXzText = reader.ReadToEnd();
+    }
+
+    if (!string.Equals(extractedXzText, expectedJsonl, StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException(
+            $"SharpCompress XZStream output mismatch. Actual: {extractedXzText}");
+    }
+
+    // Verify BCL GZipStream + TarWriter round-tripped through SharpCompress ReaderFactory.
+    using var tarGzBuffer = new MemoryStream();
+    using (var gzipOut = new GZipStream(tarGzBuffer, CompressionLevel.Fastest, leaveOpen: true))
+    using (var tarWriter = new TarWriter(gzipOut, TarEntryFormat.Pax, leaveOpen: false))
+    {
+        var payloadBytes = Encoding.UTF8.GetBytes(expectedJsonl);
+        var entry = new PaxTarEntry(TarEntryType.RegularFile, "works.jsonl")
+        {
+            DataStream = new MemoryStream(payloadBytes, writable: false)
+        };
+        tarWriter.WriteEntry(entry);
+    }
+
+    tarGzBuffer.Position = 0;
+    string? extractedTarText = null;
+    using (var archiveReader = ReaderFactory.OpenReader(tarGzBuffer))
+    {
+        while (archiveReader.MoveToNextEntry())
+        {
+            if (archiveReader.Entry.IsDirectory)
+            {
+                continue;
+            }
+
+            if (string.Equals(archiveReader.Entry.Key, "works.jsonl", StringComparison.Ordinal))
+            {
+                using var entryStream = archiveReader.OpenEntryStream();
+                using var entryReader = new StreamReader(entryStream, Encoding.UTF8);
+                extractedTarText = entryReader.ReadToEnd();
+            }
+        }
+    }
+
+    if (!string.Equals(extractedTarText, expectedJsonl, StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException(
+            $"SharpCompress ReaderFactory tar.gz extraction mismatch. Actual: {extractedTarText}");
     }
 }

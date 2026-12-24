@@ -22,14 +22,17 @@ jobs:
             os: ubuntu-latest
             rid: linux-x64
             exe: Vellum.AotSmoke
+            sqlite_lib: .sqlite-build/linux-x64/libe_sqlite3.a
           - name: Windows x64
             os: windows-latest
             rid: win-x64
             exe: Vellum.AotSmoke.exe
+            sqlite_lib: .sqlite-build/win-x64/e_sqlite3.lib
           - name: macOS arm64
             os: macos-latest
             rid: osx-arm64
             exe: Vellum.AotSmoke
+            sqlite_lib: .sqlite-build/osx-arm64/libe_sqlite3.a
 
     steps:
       - name: Checkout
@@ -42,17 +45,46 @@ jobs:
 
       - name: Install Native AOT prerequisites (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev unzip
 
-      - name: Build
+      - name: Build (dev mode, bundled SQLite)
         run: dotnet build Vellum.slnx -c Release
 
       - name: Test (xUnit v3 / MTP)
         run: dotnet test --solution Vellum.slnx -c Release --no-build
 
-      - name: Publish Native AOT smoke binary
-        run: dotnet publish tests/Vellum.AotSmoke/Vellum.AotSmoke.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -o ./artifacts/aot-smoke
+      - name: Build static SQLite FTS5 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build-static-sqlite.ps1 -Rid ${{ matrix.rid }}
+
+      - name: Build static SQLite FTS5 (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash ./scripts/build-static-sqlite.sh --rid ${{ matrix.rid }}
+
+      - name: Publish Native AOT smoke binary (static SQLite)
+        shell: bash
+        run: |
+          rm -rf ./artifacts/aot-smoke
+          dotnet publish tests/Vellum.AotSmoke/Vellum.AotSmoke.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            -p:PublishAot=true \
+            -p:VellumStaticSqlite=true \
+            -p:VellumStaticSqliteLib=${{ matrix.sqlite_lib }} \
+            -o ./artifacts/aot-smoke
+
+      - name: Verify zero loose SQLite dynamic libraries
+        shell: bash
+        run: |
+          ls -la ./artifacts/aot-smoke
+          if find ./artifacts/aot-smoke -type f \( -iname '*sqlite3*.dll' -o -iname '*sqlite3*.so*' -o -iname '*sqlite3*.dylib' \) | grep -q .; then
+            echo "ERROR: Found loose native SQLite dynamic libraries in ./artifacts/aot-smoke" >&2
+            find ./artifacts/aot-smoke -type f \( -iname '*sqlite3*.dll' -o -iname '*sqlite3*.so*' -o -iname '*sqlite3*.dylib' \) >&2
+            exit 1
+          fi
 
       - name: Run Native AOT smoke binary
         shell: bash
-        run: ./artifacts/aot-smoke/${{ matrix.exe }}
+        run: ./artifacts/aot-smoke/${{ matrix.exe }} --verify-static-sqlite

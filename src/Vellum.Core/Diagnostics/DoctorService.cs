@@ -13,7 +13,7 @@ public sealed class DoctorService
     {
         if (Interlocked.Exchange(ref s_sqliteInitialized, 1) == 0)
         {
-            Batteries_V2.Init();
+            raw.SetProvider(new SQLite3Provider_e_sqlite3());
         }
     }
 
