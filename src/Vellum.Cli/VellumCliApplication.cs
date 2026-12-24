@@ -15,6 +15,7 @@ using Vellum.Core.Catalogs.Providers;
 using Vellum.Core.Configuration;
 using Vellum.Core.Diagnostics;
 using Vellum.Core.Federation;
+using Vellum.Core.Manifests;
 using Vellum.Core.Retrieval;
 
 namespace Vellum.Cli;
@@ -57,6 +58,11 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<ArtifactPublisher>();
         builder.Services.AddSingleton<OpenAlexClient>();
         builder.Services.AddSingleton<OpenAlexRetrievalService>();
+        builder.Services.AddSingleton(new TorrentEngineOptions());
+        builder.Services.AddSingleton<ITorrentEngine>(sp =>
+            new MonoTorrentEngine(sp.GetRequiredService<TorrentEngineOptions>()));
+        builder.Services.AddSingleton<ManifestCacheService>();
+        builder.Services.AddSingleton<TorrentRetrievalService>();
 
         builder.Services.AddSingleton<GlobalOptions>();
         builder.Services.AddSingleton<SearchCommand>();
@@ -71,6 +77,7 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<CompletionsCommand>();
         builder.Services.AddSingleton<ManifestInspectCommand>();
         builder.Services.AddSingleton<ManifestVerifyCommand>();
+        builder.Services.AddSingleton<ManifestFetchCommand>();
         builder.Services.AddSingleton<ManifestCommand>();
         builder.Services.AddSingleton<VellumRootCommand>();
 

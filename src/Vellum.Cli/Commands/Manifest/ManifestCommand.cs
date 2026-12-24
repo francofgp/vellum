@@ -6,10 +6,12 @@ public sealed class ManifestCommand : Command
 {
     public ManifestCommand(
         ManifestInspectCommand inspectCommand,
-        ManifestVerifyCommand verifyCommand)
-        : base("manifest", "Inspect and verify Manifests offline.")
+        ManifestVerifyCommand verifyCommand,
+        ManifestFetchCommand fetchCommand)
+        : base("manifest", "Inspect, verify, and fetch Manifests.")
     {
         Subcommands.Add(inspectCommand);
         Subcommands.Add(verifyCommand);
+        Subcommands.Add(fetchCommand);
     }
 }

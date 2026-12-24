@@ -139,6 +139,10 @@ public sealed class LoopbackHttpServer : IAsyncDisposable
             {
                 break;
             }
+            catch (InvalidOperationException) when (_shutdownCts.IsCancellationRequested)
+            {
+                break;
+            }
 
             _ = Task.Run(() => HandleClientAsync(client), CancellationToken.None);
         }
