@@ -6,6 +6,15 @@
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <CopyOutputSymbolsToPublishDirectory Condition="'$(PublishAot)' == 'true'">false</CopyOutputSymbolsToPublishDirectory>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>vellum</ToolCommandName>
+    <PackageId>Vellum</PackageId>
+    <ToolPackageRuntimeIdentifiers>win-x64;win-arm64;osx-arm64;osx-x64;linux-x64;linux-arm64</ToolPackageRuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(VellumToolPackRids)' != ''">$(VellumToolPackRids)</RuntimeIdentifiers>
+    <Description>Offline-first, single-binary bibliographic catalog search and verified file retrieval CLI.</Description>
+    <PackageTags>cli;bibliographic;catalog;sqlite;fts5;bittorrent;aot</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +27,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Commands\Serve\Assets\*" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,4 +36,21 @@
     <PackageReference Include="System.CommandLine" />
     <PackageReference Include="System.CommandLine.StaticCompletions" />
   </ItemGroup>
+
+  <Target Name="_SelectVellumToolPackageRids"
+          BeforeTargets="ComputeToolPackageRuntimeIdentifiersToPack"
+          Condition="'$(VellumToolPackRids)' != ''">
+    <ItemGroup>
+      <ToolPackageRuntimeIdentifiersToPack Include="$(VellumToolPackRids)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_ExcludeUnusedIisNativeModule"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PublishAot)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'aspnetcorev2_inprocess.dll'" />
+    </ItemGroup>
+  </Target>
 </Project>

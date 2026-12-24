@@ -1,0 +1,382 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semantic version for dry-run verification (e.g. 0.1.0-rc.1)'
+        required: true
+        default: '0.1.0-rc.1'
+      dry_run:
+        description: 'Build, verify, and upload artifacts without publishing a GitHub Release'
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    name: Build & Verify (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            exe: vellum.exe
+            archive_ext: zip
+            sqlite_lib: .sqlite-build/win-x64/e_sqlite3.lib
+          - rid: win-arm64
+            os: windows-11-arm
+            exe: vellum.exe
+            archive_ext: zip
+            sqlite_lib: .sqlite-build/win-arm64/e_sqlite3.lib
+          - rid: osx-arm64
+            os: macos-latest
+            exe: vellum
+            archive_ext: tar.gz
+            sqlite_lib: .sqlite-build/osx-arm64/libe_sqlite3.a
+          - rid: osx-x64
+            os: macos-15-intel
+            exe: vellum
+            archive_ext: tar.gz
+            sqlite_lib: .sqlite-build/osx-x64/libe_sqlite3.a
+          - rid: linux-x64
+            os: ubuntu-24.04
+            exe: vellum
+            archive_ext: tar.gz
+            sqlite_lib: .sqlite-build/linux-x64/libe_sqlite3.a
+          - rid: linux-arm64
+            os: ubuntu-24.04-arm
+            exe: vellum
+            archive_ext: tar.gz
+            sqlite_lib: .sqlite-build/linux-arm64/libe_sqlite3.a
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW="${{ inputs.version }}"
+          else
+            RAW="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${RAW#v}"
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "ERROR: Invalid release version '${RAW}'." >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install Native AOT prerequisites (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev unzip
+
+      - name: Build static SQLite FTS5 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build-static-sqlite.ps1 -Rid ${{ matrix.rid }}
+
+      - name: Build static SQLite FTS5 (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash ./scripts/build-static-sqlite.sh --rid ${{ matrix.rid }}
+
+      - name: Publish single-file Native AOT binary (static SQLite FTS5)
+        shell: bash
+        run: |
+          rm -rf ./artifacts/publish ./artifacts/release
+          mkdir -p ./artifacts/release
+          dotnet publish src/Vellum.Cli/Vellum.Cli.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            -p:PublishAot=true \
+            -p:VellumStaticSqlite=true \
+            -p:VellumStaticSqliteLib=${{ matrix.sqlite_lib }} \
+            -p:DebugType=None \
+            -p:DebugSymbols=false \
+            -p:Version=${{ steps.ver.outputs.version }} \
+            -o ./artifacts/publish
+
+      - name: Package & verify release archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = "./artifacts/release/vellum-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.zip"
+          Compress-Archive -LiteralPath "./artifacts/publish/${{ matrix.exe }}" -DestinationPath $archive -Force
+          ./scripts/verify-release-binary.ps1 `
+            -BinaryPath "./artifacts/publish/${{ matrix.exe }}" `
+            -PublishDir "./artifacts/publish" `
+            -ArchivePath $archive `
+            -ExpectedVersion "${{ steps.ver.outputs.version }}"
+
+      - name: Package & verify release archive (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          chmod 0755 "./artifacts/publish/${{ matrix.exe }}"
+          ARCHIVE="./artifacts/release/vellum-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.tar.gz"
+          tar -czf "${ARCHIVE}" -C ./artifacts/publish "${{ matrix.exe }}"
+          bash ./scripts/verify-release-binary.sh \
+            --binary "./artifacts/publish/${{ matrix.exe }}" \
+            --publish-dir ./artifacts/publish \
+            --archive "${ARCHIVE}" \
+            --expected-version "${{ steps.ver.outputs.version }}"
+
+      - name: Pack & verify RID-specific Native AOT .NET Tool (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue ./artifacts/nupkg, ./artifacts/tool-smoke
+          dotnet pack src/Vellum.Cli/Vellum.Cli.csproj `
+            -c Release `
+            -p:PublishAot=true `
+            -p:VellumStaticSqlite=true `
+            -p:VellumStaticSqliteLib=${{ matrix.sqlite_lib }} `
+            -p:VellumToolPackRids=${{ matrix.rid }} `
+            -p:DebugType=None `
+            -p:DebugSymbols=false `
+            -p:Version=${{ steps.ver.outputs.version }} `
+            -o ./artifacts/nupkg
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet tool install Vellum `
+            --tool-path ./artifacts/tool-smoke `
+            --add-source ./artifacts/nupkg `
+            --version ${{ steps.ver.outputs.version }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $toolLauncher = if (Test-Path ./artifacts/tool-smoke/vellum.cmd) { "./artifacts/tool-smoke/vellum.cmd" } else { "./artifacts/tool-smoke/vellum.exe" }
+          ./scripts/verify-release-binary.ps1 `
+            -BinaryPath $toolLauncher `
+            -ExpectedVersion "${{ steps.ver.outputs.version }}"
+
+      - name: Pack & verify RID-specific Native AOT .NET Tool (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          rm -rf ./artifacts/nupkg ./artifacts/tool-smoke
+          dotnet pack src/Vellum.Cli/Vellum.Cli.csproj \
+            -c Release \
+            -p:PublishAot=true \
+            -p:VellumStaticSqlite=true \
+            -p:VellumStaticSqliteLib=${{ matrix.sqlite_lib }} \
+            -p:VellumToolPackRids=${{ matrix.rid }} \
+            -p:DebugType=None \
+            -p:DebugSymbols=false \
+            -p:Version=${{ steps.ver.outputs.version }} \
+            -o ./artifacts/nupkg
+          dotnet tool install Vellum \
+            --tool-path ./artifacts/tool-smoke \
+            --add-source ./artifacts/nupkg \
+            --version ${{ steps.ver.outputs.version }}
+          bash ./scripts/verify-release-binary.sh \
+            --binary ./artifacts/tool-smoke/vellum \
+            --expected-version "${{ steps.ver.outputs.version }}"
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-archive-${{ matrix.rid }}
+          path: ./artifacts/release/vellum-*.${{ matrix.archive_ext }}
+          if-no-files-found: error
+
+      - name: Upload .NET Tool packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-tool-${{ matrix.rid }}
+          path: |
+            ./artifacts/nupkg/Vellum.${{ matrix.rid }}.*.nupkg
+            ${{ matrix.rid == 'linux-x64' && format('./artifacts/nupkg/Vellum.{0}.nupkg', steps.ver.outputs.version) || '' }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Finalize Checksums, Manifests & Release
+    needs: build-and-verify
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Resolve release version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW="${{ inputs.version }}"
+          else
+            RAW="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${RAW#v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          if [[ "${{ github.event_name }}" == "push" && "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download all 6 RID release archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-archive-*
+          merge-multiple: true
+          path: ./dist/archives
+
+      - name: Download all .NET Tool packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dotnet-tool-*
+          merge-multiple: true
+          path: ./dist/nupkg
+
+      - name: Verify all 6 release archives and 7 .NET Tool packages exist
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          for expected in \
+            "vellum-${VERSION}-win-x64.zip" \
+            "vellum-${VERSION}-win-arm64.zip" \
+            "vellum-${VERSION}-osx-arm64.tar.gz" \
+            "vellum-${VERSION}-osx-x64.tar.gz" \
+            "vellum-${VERSION}-linux-x64.tar.gz" \
+            "vellum-${VERSION}-linux-arm64.tar.gz"; do
+            if [[ ! -f "./dist/archives/${expected}" ]]; then
+              echo "ERROR: Missing expected release archive './dist/archives/${expected}'." >&2
+              exit 1
+            fi
+          done
+          for expected_pkg in \
+            "Vellum.${VERSION}.nupkg" \
+            "Vellum.win-x64.${VERSION}.nupkg" \
+            "Vellum.win-arm64.${VERSION}.nupkg" \
+            "Vellum.osx-arm64.${VERSION}.nupkg" \
+            "Vellum.osx-x64.${VERSION}.nupkg" \
+            "Vellum.linux-x64.${VERSION}.nupkg" \
+            "Vellum.linux-arm64.${VERSION}.nupkg"; do
+            if [[ ! -f "./dist/nupkg/${expected_pkg}" ]]; then
+              echo "ERROR: Missing expected .NET Tool package './dist/nupkg/${expected_pkg}'." >&2
+              exit 1
+            fi
+          done
+          ls -la ./dist/archives ./dist/nupkg
+
+      - name: Generate and verify deterministic SHA256SUMS
+        shell: bash
+        run: |
+          bash ./scripts/generate-checksums.sh --dir ./dist/archives --output ./dist/archives/SHA256SUMS
+          cat ./dist/archives/SHA256SUMS
+          bash ./scripts/generate-checksums.sh --dir ./dist/archives --output ./dist/archives/SHA256SUMS --verify
+
+      - name: Generate and validate Scoop, Homebrew, and WinGet manifests
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          bash ./scripts/generate-release-manifests.sh \
+            --version "${VERSION}" \
+            --checksums ./dist/archives/SHA256SUMS \
+            --out-dir ./dist/manifests \
+            --repo "${{ github.repository }}"
+
+          jq -e --arg v "${VERSION}" '.version == $v and .license == "MIT" and .bin == "vellum.exe"' ./dist/manifests/scoop/vellum.json
+          ruby -c ./dist/manifests/homebrew/Formula/vellum.rb
+          ls -la "./dist/manifests/winget/manifests/f/Francofgp/Vellum/${VERSION}"
+
+      - name: Stage final release assets
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          mkdir -p ./dist/assets
+          cp ./dist/archives/vellum-*.zip ./dist/archives/vellum-*.tar.gz ./dist/archives/SHA256SUMS ./dist/assets/
+          cp ./install/install.ps1 ./install/install.sh ./dist/assets/
+          cp ./dist/manifests/scoop/vellum.json ./dist/assets/vellum.json
+          cp ./dist/manifests/homebrew/Formula/vellum.rb ./dist/assets/vellum.rb
+          tar -czf "./dist/assets/vellum-${VERSION}-manifests.tar.gz" -C ./dist/manifests .
+          cp ./dist/nupkg/*.nupkg ./dist/assets/
+
+          # Re-verify SHA256SUMS directly inside the final release assets staging directory.
+          bash ./scripts/generate-checksums.sh --dir ./dist/assets --output ./dist/assets/SHA256SUMS --verify
+          ls -la ./dist/assets
+
+      - name: Upload verified release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vellum-release-${{ steps.ver.outputs.version }}
+          path: ./dist/assets/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.ver.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          PRERELEASE_FLAG=""
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "${TAG}" ./dist/assets/* \
+            --title "Vellum ${TAG}" \
+            --generate-notes \
+            ${PRERELEASE_FLAG}
+
+      - name: Push .NET Tool packages to NuGet.org (optional)
+        if: steps.ver.outputs.publish == 'true'
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [[ -z "${NUGET_API_KEY}" ]]; then
+            echo "NUGET_API_KEY secret is not configured; skipping NuGet.org push."
+            exit 0
+          fi
+          dotnet nuget push "./dist/nupkg/*.nupkg" \
+            --source https://api.nuget.org/v3/index.json \
+            --api-key "${NUGET_API_KEY}" \
+            --skip-duplicate
+
+      - name: Update Homebrew Tap formula (optional)
+        if: steps.ver.outputs.publish == 'true'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "${HOMEBREW_TAP_TOKEN}" ]]; then
+            echo "HOMEBREW_TAP_TOKEN secret is not configured; skipping Homebrew tap push."
+            exit 0
+          fi
+          VERSION="${{ steps.ver.outputs.version }}"
+          TAP_REPO="francofgp/homebrew-tap"
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git" ./tap-repo
+          mkdir -p ./tap-repo/Formula
+          cp ./dist/manifests/homebrew/Formula/vellum.rb ./tap-repo/Formula/vellum.rb
+          cd ./tap-repo
+          git config user.name "vellum-release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add Formula/vellum.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(formula): update vellum to ${VERSION}"
+            git push origin HEAD
+          fi

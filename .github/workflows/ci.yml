@@ -22,18 +22,21 @@ jobs:
             os: ubuntu-latest
             rid: linux-x64
             exe: Vellum.AotSmoke
+            cli_exe: vellum
             sqlite_lib: .sqlite-build/linux-x64/libe_sqlite3.a
             p2p_exe: Vellum.P2pSpike
           - name: Windows x64
             os: windows-latest
             rid: win-x64
             exe: Vellum.AotSmoke.exe
+            cli_exe: vellum.exe
             sqlite_lib: .sqlite-build/win-x64/e_sqlite3.lib
             p2p_exe: Vellum.P2pSpike.exe
           - name: macOS arm64
             os: macos-latest
             rid: osx-arm64
             exe: Vellum.AotSmoke
+            cli_exe: vellum
             sqlite_lib: .sqlite-build/osx-arm64/libe_sqlite3.a
             p2p_exe: Vellum.P2pSpike
 
@@ -78,7 +81,7 @@ jobs:
             -p:VellumStaticSqliteLib=${{ matrix.sqlite_lib }} \
             -o ./artifacts/aot-smoke
 
-      - name: Verify zero loose SQLite dynamic libraries
+      - name: Verify zero loose SQLite dynamic libraries (AotSmoke)
         shell: bash
         run: |
           ls -la ./artifacts/aot-smoke
@@ -91,6 +94,86 @@ jobs:
       - name: Run Native AOT smoke binary
         shell: bash
         run: ./artifacts/aot-smoke/${{ matrix.exe }} --verify-static-sqlite
+
+      - name: Publish standalone Vellum CLI Native AOT binary (static SQLite)
+        shell: bash
+        run: |
+          rm -rf ./artifacts/cli-release
+          dotnet publish src/Vellum.Cli/Vellum.Cli.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            -p:PublishAot=true \
+            -p:VellumStaticSqlite=true \
+            -p:VellumStaticSqliteLib=${{ matrix.sqlite_lib }} \
+            -p:DebugType=None \
+            -p:DebugSymbols=false \
+            -p:Version=0.1.0-ci.1 \
+            -o ./artifacts/cli-release
+
+      - name: Verify standalone Vellum CLI binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/verify-release-binary.ps1 `
+            -BinaryPath ./artifacts/cli-release/${{ matrix.cli_exe }} `
+            -PublishDir ./artifacts/cli-release `
+            -ExpectedVersion 0.1.0-ci.1
+
+      - name: Verify standalone Vellum CLI binary (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          bash ./scripts/verify-release-binary.sh \
+            --binary ./artifacts/cli-release/${{ matrix.cli_exe }} \
+            --publish-dir ./artifacts/cli-release \
+            --expected-version 0.1.0-ci.1
+
+      - name: Pack & verify RID-specific Native AOT .NET Tool (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue ./artifacts/nupkg, ./artifacts/tool-smoke
+          dotnet pack src/Vellum.Cli/Vellum.Cli.csproj `
+            -c Release `
+            -p:PublishAot=true `
+            -p:VellumStaticSqlite=true `
+            -p:VellumStaticSqliteLib=${{ matrix.sqlite_lib }} `
+            -p:VellumToolPackRids=${{ matrix.rid }} `
+            -p:DebugType=None `
+            -p:DebugSymbols=false `
+            -p:Version=0.1.0-ci.1 `
+            -o ./artifacts/nupkg
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet tool install Vellum `
+            --tool-path ./artifacts/tool-smoke `
+            --add-source ./artifacts/nupkg `
+            --version 0.1.0-ci.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $toolLauncher = if (Test-Path ./artifacts/tool-smoke/vellum.cmd) { "./artifacts/tool-smoke/vellum.cmd" } else { "./artifacts/tool-smoke/vellum.exe" }
+          ./scripts/verify-release-binary.ps1 -BinaryPath $toolLauncher -ExpectedVersion 0.1.0-ci.1
+
+      - name: Pack & verify RID-specific Native AOT .NET Tool (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          rm -rf ./artifacts/nupkg ./artifacts/tool-smoke
+          dotnet pack src/Vellum.Cli/Vellum.Cli.csproj \
+            -c Release \
+            -p:PublishAot=true \
+            -p:VellumStaticSqlite=true \
+            -p:VellumStaticSqliteLib=${{ matrix.sqlite_lib }} \
+            -p:VellumToolPackRids=${{ matrix.rid }} \
+            -p:DebugType=None \
+            -p:DebugSymbols=false \
+            -p:Version=0.1.0-ci.1 \
+            -o ./artifacts/nupkg
+          dotnet tool install Vellum \
+            --tool-path ./artifacts/tool-smoke \
+            --add-source ./artifacts/nupkg \
+            --version 0.1.0-ci.1
+          bash ./scripts/verify-release-binary.sh \
+            --binary ./artifacts/tool-smoke/vellum \
+            --expected-version 0.1.0-ci.1
 
       - name: Publish Native AOT P2P loopback spike binary
         run: dotnet publish tests/Vellum.P2pSpike/Vellum.P2pSpike.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -o ./artifacts/p2p-spike
