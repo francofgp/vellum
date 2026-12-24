@@ -1,0 +1,26 @@
+<linker>
+  <!--
+    Workaround for upstream aloneguid/parquet-dotnet#626 (Parquet.Net 6.1.0):
+    DataField.set_IsNullable and DataField.Discover invoke three reflection helpers in
+    Parquet.Extensions.ParquetClrSchemaExtensions intended for ParquetSerializer/Dremel:
+      1. GetNullable(Type) -> Type.MakeGenericType (IL3050): populates only
+         DataField.ClrNullableIfHasNullsType, which is never read by the low-level columnar API
+         (ParquetReader / ParquetWriter / ParquetRowGroupReader / ParquetRowGroupWriter) and
+         could otherwise fail under Native AOT for uninstantiated Nullable<T> value types.
+      2. IsGenericIDictionary(Type) -> Type.GetInterfaces (IL2070): only rejects IDictionary<K,V>
+         passed to DataField.Discover.
+      3. TryExtractIEnumerableType(Type, out Type) -> TypeInfo.ImplementedInterfaces (IL2070):
+         only unwraps IEnumerable<T> passed to DataField.Discover (Parquet LIST columns are
+         modeled via ListField wrapping a scalar DataField).
+
+    Substituting these three unused reflection helpers eliminates all trim/AOT warnings from
+    Parquet.dll while keeping TreatWarningsAsErrors=true and full IL2xxx/IL3xxx enforcement
+    across all Vellum assemblies and third-party dependencies.
+  -->
+  <assembly fullname="Parquet">
+    <type fullname="Parquet.Extensions.ParquetClrSchemaExtensions">
+      <method signature="System.Boolean IsGenericIDictionary(System.Type)" body="stub" value="false" />
+      <method signature="System.Boolean TryExtractIEnumerableType(System.Type,System.Type&amp;)" body="stub" value="false" />
+    </type>
+  </assembly>
+</linker>
