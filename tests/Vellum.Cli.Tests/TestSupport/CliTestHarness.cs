@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.DependencyInjection;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
 
@@ -36,8 +37,14 @@ public sealed class CliTestHarness : IDisposable
         return this;
     }
 
+    public Task<CliInvocationResult> RunAsync(
+        string[] args,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(args, configureServices: null, cancellationToken);
+
     public async Task<CliInvocationResult> RunAsync(
         string[] args,
+        Action<IServiceCollection>? configureServices,
         CancellationToken cancellationToken = default)
     {
         using var stdoutWriter = new StringWriter();
@@ -55,6 +62,7 @@ public sealed class CliTestHarness : IDisposable
             args,
             streams: streams,
             environment: env,
+            configureServices: configureServices,
             cancellationToken: cancellationToken);
 
         return new CliInvocationResult(exitCode, stdoutWriter.ToString(), stderrWriter.ToString());

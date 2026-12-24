@@ -9,4 +9,8 @@
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Condition="'$(VellumStaticSqlite)' != 'true'" />
     <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" Condition="'$(VellumStaticSqlite)' == 'true'" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vellum.Core.Tests" />
+  </ItemGroup>
 </Project>
