@@ -99,8 +99,12 @@ if [[ "${VERIFY}" -eq 1 ]]; then
   exit 0
 fi
 
-# Collect release archives in deterministic LC_ALL=C sorted order.
-mapfile -t ARCHIVES < <(
+# Collect release archives in deterministic LC_ALL=C sorted order (Bash 3.2 / macOS compatible).
+ARCHIVES=()
+while IFS= read -r archive_name; do
+  archive_name="${archive_name%$'\r'}"
+  [[ -n "${archive_name}" ]] && ARCHIVES+=("${archive_name}")
+done < <(
   find "${DIR}" -maxdepth 1 -type f \( -name 'vellum-*.zip' -o -name 'vellum-*.tar.gz' \) \
     -exec basename {} \; | LC_ALL=C sort
 )
