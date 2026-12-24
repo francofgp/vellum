@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Vellum.Core/Vellum.Core.csproj" />
+    <Project Path="src/Vellum.Cli/Vellum.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Vellum.Core.Tests/Vellum.Core.Tests.csproj" />
+    <Project Path="tests/Vellum.Cli.Tests/Vellum.Cli.Tests.csproj" />
+    <Project Path="tests/Vellum.AotSmoke/Vellum.AotSmoke.csproj" />
+  </Folder>
+</Solution>
