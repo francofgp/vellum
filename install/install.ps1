@@ -151,6 +151,25 @@ function Add-DirectoryToUserPath {
     return (-not $alreadyPresent)
 }
 
+function Get-FileSha256Hex {
+    param([string]$FilePath)
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($FilePath)
+        try {
+            $hashBytes = $sha256.ComputeHash($stream)
+            return ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+        }
+        finally {
+            $stream.Dispose()
+        }
+    }
+    finally {
+        $sha256.Dispose()
+    }
+}
+
 function Assert-ValidSingleExecutableArchive {
     param(
         [string]$ZipPath,
@@ -203,7 +222,7 @@ try {
     Invoke-WebRequest -Uri $checksumsUrl -OutFile $checksumsPath -UseBasicParsing
 
     $expectedHash = Get-ExpectedChecksum -ChecksumsPath $checksumsPath -FileName $archiveName
-    $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $actualHash = Get-FileSha256Hex -FilePath $archivePath
     if ($actualHash -ne $expectedHash) {
         throw "SHA-256 verification failed for '$archiveName'. Expected: $expectedHash, Actual: $actualHash"
     }
@@ -213,7 +232,7 @@ try {
 
     $extractDir = Join-Path $tempDir "extract"
     New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
-    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extractDir)
 
     $stagedExe = Join-Path $extractDir "vellum.exe"
     if (-not (Test-Path -LiteralPath $stagedExe)) {
