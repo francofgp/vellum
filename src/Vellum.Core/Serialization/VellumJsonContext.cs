@@ -26,6 +26,8 @@ namespace Vellum.Core.Serialization;
 [JsonSerializable(typeof(CatalogListResult))]
 [JsonSerializable(typeof(CatalogImportResult))]
 [JsonSerializable(typeof(CatalogRemoveResult))]
+[JsonSerializable(typeof(CatalogProviderInfo))]
+[JsonSerializable(typeof(CatalogProviderListResult))]
 [JsonSerializable(typeof(ColumnMappingFile))]
 [JsonSerializable(typeof(SearchHit))]
 [JsonSerializable(typeof(SearchResult))]

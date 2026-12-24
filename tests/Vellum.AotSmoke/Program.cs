@@ -40,6 +40,7 @@ try
     var sqliteVersion = await VerifyCliDoctorAndCompletionsAsync(tempDir);
     await VerifyManifestAndRetrievalSmokeAsync(tempDir);
     await VerifyCatalogCliSmokeAsync(tempDir);
+    await VerifyParquetAndArxivCatalogCliSmokeAsync(tempDir);
 
     if (verifyStaticSqlite)
     {
@@ -325,6 +326,221 @@ static async Task VerifyCatalogCliSmokeAsync(string tempDir)
     if (removeResult is null || !removeResult.Removed || removeResult.Name != "smoke-cat")
     {
         throw new InvalidOperationException($"Unexpected catalog remove JSON: {removeStdout}");
+    }
+}
+
+static async Task VerifyParquetAndArxivCatalogCliSmokeAsync(string tempDir)
+{
+    // 1. Verify `catalog list --providers --json` discovers built-in `arxiv` provider.
+    using (var providersStdout = new StringWriter())
+    using (var providersStderr = new StringWriter())
+    {
+        var providersExit = await VellumCliApplication.RunAsync(
+            ["catalog", "list", "--providers", "--json", "--data-dir", tempDir],
+            new ConsoleStreams(providersStdout, providersStderr, true, true, true));
+
+        if (providersExit != CliExitCodes.Success || providersStderr.ToString().Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"catalog list --providers exited with {providersExit}. stderr={providersStderr}");
+        }
+
+        var providerList = JsonSerializer.Deserialize(
+            providersStdout.ToString(),
+            VellumJsonContext.Default.CatalogProviderListResult);
+        if (providerList is null || !providerList.Providers.Any(static p => string.Equals(p.Name, "arxiv", StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException($"Expected arxiv provider in catalog list --providers JSON: {providersStdout}");
+        }
+    }
+
+    // 2. Verify generic `catalog import <file.parquet>` including ListField + DateOnly? + --keep-extra.
+    var genericParquetPath = Path.Combine(tempDir, "smoke-import.parquet");
+    {
+        var idField = new DataField<string>("id");
+        var titleField = new DataField<string>("title");
+        var authorElementField = new DataField<string>("element", nullable: true);
+        var authorsListField = new ListField("authors", authorElementField);
+        var dateField = new DataField<DateOnly?>("date");
+        var doiField = new DataField<string>("doi", nullable: true);
+        var topicField = new DataField<string>("topic", nullable: true);
+
+        var schema = new ParquetSchema(idField, titleField, authorsListField, dateField, doiField, topicField);
+        await using var fs = File.Create(genericParquetPath);
+        await using var writer = await ParquetWriter.CreateAsync(schema, fs);
+        using var rg = writer.CreateRowGroup();
+
+        await rg.WriteAsync(idField, ["pq-1", "pq-2"]);
+        await rg.WriteAsync(titleField, ["Gödel's Incompleteness Theorems", "Information Theory Foundations"]);
+        await rg.WriteAsync(
+            authorElementField,
+            ["Kurt Gödel", "Claude Shannon", "Warren Weaver"],
+            new ReadOnlyMemory<int>([0, 0, 1]));
+        await rg.WriteAsync(
+            dateField,
+            new ReadOnlyMemory<DateOnly?>([new DateOnly(1931, 1, 1), new DateOnly(1949, 9, 1)]));
+        await rg.WriteAsync(doiField, ["10.1007/bf01700692", null]);
+        await rg.WriteAsync(topicField, ["logic", "communication"]);
+    }
+
+    using (var importStdout = new StringWriter())
+    using (var importStderr = new StringWriter())
+    {
+        var importExit = await VellumCliApplication.RunAsync(
+            ["catalog", "import", genericParquetPath, "--name", "smoke-parquet", "--keep-extra", "--json", "--data-dir", tempDir],
+            new ConsoleStreams(importStdout, importStderr, true, true, true));
+
+        if (importExit != CliExitCodes.Success)
+        {
+            throw new InvalidOperationException(
+                $"catalog import parquet exited with {importExit}. stderr={importStderr}");
+        }
+
+        var importResult = JsonSerializer.Deserialize(
+            importStdout.ToString(),
+            VellumJsonContext.Default.CatalogImportResult);
+        if (importResult is null || importResult.WorksImported != 2 || importResult.Catalog.Name != "smoke-parquet")
+        {
+            throw new InvalidOperationException($"Unexpected Parquet catalog import JSON: {importStdout}");
+        }
+
+        VerifyCatalogFtsAndIdentifierLookup(
+            importResult.Catalog.DatabasePath,
+            ftsQuery: "\"godel\"",
+            expectedTitle: "Gödel's Incompleteness Theorems",
+            expectedExternalId: "pq-1",
+            expectedDoi: "10.1007/bf01700692");
+    }
+
+    // 3. Verify `catalog build arxiv --source <arxiv.parquet>` with nested authors_parsed + versions struct list.
+    var arxivParquetPath = Path.Combine(tempDir, "smoke-arxiv.parquet");
+    {
+        var idField = new DataField<string>("id");
+        var titleField = new DataField<string>("title");
+        var authorsField = new DataField<string>("authors", nullable: true);
+        var authorsLeafField = new DataField<string>("element", nullable: true);
+        var authorsParsedField = new ListField("authors_parsed", new ListField("element", authorsLeafField));
+        var versionTagField = new DataField<string>("version", nullable: true);
+        var versionCreatedField = new DataField<string>("created", nullable: true);
+        var versionsField = new ListField("versions", new StructField("element", versionTagField, versionCreatedField));
+        var doiField = new DataField<string>("doi", nullable: true);
+        var categoriesField = new DataField<string>("categories", nullable: true);
+
+        var schema = new ParquetSchema(idField, titleField, authorsField, authorsParsedField, versionsField, doiField, categoriesField);
+        await using var fs = File.Create(arxivParquetPath);
+        await using var writer = await ParquetWriter.CreateAsync(schema, fs);
+        using var rg = writer.CreateRowGroup();
+
+        await rg.WriteAsync(idField, ["arXiv:2403.01234", "hep-th/9905001"]);
+        await rg.WriteAsync(titleField, ["Attention Is All\n  You Need", "Large N Field Theories"]);
+        await rg.WriteAsync(authorsField, ["Ashish Vaswani; Noam Shazeer", null]);
+        await rg.WriteAsync(
+            authorsLeafField,
+            [null, "Maldacena", "Juan", ""],
+            new ReadOnlyMemory<int>([0, 0, 2, 2]));
+        await rg.WriteAsync(versionTagField, ["v1", "v1"], new ReadOnlyMemory<int>([0, 0]));
+        await rg.WriteAsync(
+            versionCreatedField,
+            ["Mon, 12 Jun 2017 17:57:34 GMT", "Tue, 18 May 1999 00:00:00 GMT"],
+            new ReadOnlyMemory<int>([0, 0]));
+        await rg.WriteAsync(doiField, ["https://doi.org/10.48550/ARXIV.2403.01234", null]);
+        await rg.WriteAsync(categoriesField, ["cs.CL cs.LG", "hep-th"]);
+    }
+
+    using (var buildStdout = new StringWriter())
+    using (var buildStderr = new StringWriter())
+    {
+        var buildExit = await VellumCliApplication.RunAsync(
+            ["catalog", "build", "arxiv", "--source", arxivParquetPath, "--json", "--data-dir", tempDir],
+            new ConsoleStreams(buildStdout, buildStderr, true, true, true));
+
+        if (buildExit != CliExitCodes.Success)
+        {
+            throw new InvalidOperationException(
+                $"catalog build arxiv exited with {buildExit}. stderr={buildStderr}");
+        }
+
+        var buildResult = JsonSerializer.Deserialize(
+            buildStdout.ToString(),
+            VellumJsonContext.Default.CatalogImportResult);
+        if (buildResult is null
+            || buildResult.WorksImported != 2
+            || buildResult.Catalog.Name != "arxiv"
+            || buildResult.Catalog.Provider != "arxiv")
+        {
+            throw new InvalidOperationException($"Unexpected arXiv build JSON: {buildStdout}");
+        }
+
+        VerifyCatalogFtsAndIdentifierLookup(
+            buildResult.Catalog.DatabasePath,
+            ftsQuery: "\"attention\"",
+            expectedTitle: "Attention Is All You Need",
+            expectedExternalId: "2403.01234",
+            expectedDoi: "10.48550/arxiv.2403.01234");
+
+        VerifyCatalogFtsAndIdentifierLookup(
+            buildResult.Catalog.DatabasePath,
+            ftsQuery: "\"maldacena\"",
+            expectedTitle: "Large N Field Theories",
+            expectedExternalId: "hep-th/9905001",
+            expectedDoi: null);
+    }
+}
+
+static void VerifyCatalogFtsAndIdentifierLookup(
+    string databasePath,
+    string ftsQuery,
+    string expectedTitle,
+    string expectedExternalId,
+    string? expectedDoi)
+{
+    DoctorService.EnsureSqliteInitialized();
+    using var conn = new SqliteConnection($"Data Source={databasePath};Mode=ReadOnly;Pooling=False");
+    conn.Open();
+
+    using (var ftsCmd = conn.CreateCommand())
+    {
+        ftsCmd.CommandText =
+            """
+            SELECT w.title
+            FROM works_fts
+            JOIN works w ON w.id = works_fts.rowid
+            WHERE works_fts MATCH $q
+            ORDER BY bm25(works_fts, 2.0, 1.0) ASC
+            LIMIT 1;
+            """;
+        ftsCmd.Parameters.AddWithValue("$q", ftsQuery);
+        var foundTitle = ftsCmd.ExecuteScalar() as string;
+        if (!string.Equals(foundTitle, expectedTitle, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Expected FTS5 match '{expectedTitle}' for query {ftsQuery}, got '{foundTitle}'.");
+        }
+    }
+
+    using (var idCmd = conn.CreateCommand())
+    {
+        idCmd.CommandText = "SELECT title FROM works WHERE external_id = $id LIMIT 1;";
+        idCmd.Parameters.AddWithValue("$id", expectedExternalId);
+        var foundById = idCmd.ExecuteScalar() as string;
+        if (!string.Equals(foundById, expectedTitle, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Expected external_id lookup '{expectedExternalId}' to yield '{expectedTitle}', got '{foundById}'.");
+        }
+    }
+
+    if (expectedDoi is not null)
+    {
+        using var doiCmd = conn.CreateCommand();
+        doiCmd.CommandText = "SELECT title FROM works WHERE doi = $doi LIMIT 1;";
+        doiCmd.Parameters.AddWithValue("$doi", expectedDoi);
+        var foundByDoi = doiCmd.ExecuteScalar() as string;
+        if (!string.Equals(foundByDoi, expectedTitle, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Expected DOI lookup '{expectedDoi}' to yield '{expectedTitle}', got '{foundByDoi}'.");
+        }
     }
 }
 

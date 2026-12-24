@@ -14,6 +14,12 @@ public static class CatalogPaths
         return Path.Combine(Path.GetFullPath(libraryDirectory), "locks");
     }
 
+    public static string GetStagingDirectory(string libraryDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(libraryDirectory);
+        return Path.Combine(Path.GetFullPath(libraryDirectory), "staging");
+    }
+
     public static string GetCatalogDatabasePath(string libraryDirectory, string catalogName)
     {
         var validated = CatalogNameValidator.Validate(catalogName);

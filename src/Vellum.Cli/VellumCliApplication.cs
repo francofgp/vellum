@@ -11,6 +11,7 @@ using Vellum.Cli.Commands.Search;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
 using Vellum.Core.Catalogs;
+using Vellum.Core.Catalogs.Providers;
 using Vellum.Core.Configuration;
 using Vellum.Core.Diagnostics;
 using Vellum.Core.Federation;
@@ -40,6 +41,7 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<ICatalogLockManager, FileCatalogLock>();
         builder.Services.AddSingleton<CatalogBuilder>();
         builder.Services.AddSingleton<CatalogRepository>();
+        builder.Services.AddSingleton<ICatalogRecordReader, ParquetCatalogRecordReader>();
         builder.Services.AddSingleton<ICatalogRecordReader, JsonlCatalogRecordReader>();
         builder.Services.AddSingleton<ICatalogRecordReader, CsvCatalogRecordReader>();
         builder.Services.AddSingleton<GenericCatalogImporter>();
@@ -47,8 +49,11 @@ public static class VellumCliApplication
 
         builder.Services.AddSingleton(new HttpSecurityOptions());
         builder.Services.AddSingleton(new OpenAlexOptions());
+        builder.Services.AddSingleton(new ArxivProviderOptions());
         builder.Services.AddSingleton<IHttpDownloader>(sp =>
             new SafeHttpDownloader(sp.GetRequiredService<HttpSecurityOptions>()));
+        builder.Services.AddSingleton<ICatalogProvider, ArxivCatalogProvider>();
+        builder.Services.AddSingleton<CatalogProviderRegistry>();
         builder.Services.AddSingleton<ArtifactPublisher>();
         builder.Services.AddSingleton<OpenAlexClient>();
         builder.Services.AddSingleton<OpenAlexRetrievalService>();
@@ -57,6 +62,7 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<SearchCommand>();
         builder.Services.AddSingleton<CatalogListCommand>();
         builder.Services.AddSingleton<CatalogStatusCommand>();
+        builder.Services.AddSingleton<CatalogBuildCommand>();
         builder.Services.AddSingleton<CatalogImportCommand>();
         builder.Services.AddSingleton<CatalogRemoveCommand>();
         builder.Services.AddSingleton<CatalogCommand>();
