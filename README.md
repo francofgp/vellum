@@ -2,7 +2,39 @@
 
 **Offline-first, single-binary `.NET 11` Native AOT CLI** for indexing local bibliographic catalogs (books and academic papers), searching them offline via SQLite FTS5 + BM25, and explicitly retrieving verified files via Open Access HTTPS or selective BitTorrent.
 
-> **Status:** Architecture and Milestone 1 specification finalized — implementation starting with Native AOT validation spikes. See the [M1 Milestone](https://github.com/francofgp/vellum/milestones) and [`docs/architecture.md`](docs/architecture.md).
+> **Status:** Milestone 1 complete — offline FTS5 catalogs, federated BM25 search, Parquet/arXiv ingestion, OpenAlex OA, pure-C# Bencode & selective BitTorrent, embedded local Web UI (`vellum serve`), and 6-RID single-binary Native AOT release pipeline. See [`docs/architecture.md`](docs/architecture.md).
+
+## Installation
+
+### Windows (PowerShell)
+
+```powershell
+irm https://github.com/francofgp/vellum/releases/latest/download/install.ps1 | iex
+```
+
+### macOS & Linux
+
+```sh
+curl -fsSL https://github.com/francofgp/vellum/releases/latest/download/install.sh | sh
+```
+
+### .NET Global Tool (RID-specific Native AOT)
+
+```sh
+dotnet tool install -g Vellum
+```
+
+### Homebrew & Scoop
+
+```sh
+brew install francofgp/tap/vellum
+```
+
+```powershell
+scoop install https://github.com/francofgp/vellum/releases/latest/download/vellum.json
+```
+
+See [`packaging/README.md`](packaging/README.md) for SHA-256 verification and WinGet manifest details.
 
 ## Highlights
 
@@ -13,7 +45,7 @@
 - **Embedded local Web UI** — run `vellum serve --open` for a zero-dependency local browser UI bound strictly to `127.0.0.1` (powered by lazy Kestrel + embedded `simple.css`).
 - **Script & CI friendly** — clean `stdout` (`--format json`), human output and progress on `stderr`, semantic exit codes (`0`/`1`/`2`/`3`/`130`), and static shell completions (`bash`, `zsh`, `pwsh`, `fish`).
 
-## Planned CLI Surface
+## CLI Usage
 
 ```sh
 vellum search "zero knowledge proofs" --catalog all
