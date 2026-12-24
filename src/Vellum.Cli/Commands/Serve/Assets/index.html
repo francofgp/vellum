@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vellum — Local Bibliographic Catalog</title>
+  <link rel="stylesheet" href="/assets/simple.min.css">
+  <link rel="stylesheet" href="/assets/vellum.css">
+</head>
+<body>
+  <header>
+    <div class="vellum-topbar">
+      <div>
+        <h1>Vellum</h1>
+        <p class="vellum-subtitle">Offline-first bibliographic Catalog search &amp; verified Artifact Retrieval</p>
+      </div>
+      <div id="header-status" aria-live="polite">
+        <span class="vellum-badge">Loading local status...</span>
+      </div>
+    </div>
+    <nav aria-label="Sections">
+      <a href="#search-section">Search</a>
+      <a href="#retrieve-section">Direct Retrieval</a>
+      <a href="#catalogs-section">Catalogs</a>
+      <a href="#status-section">Status</a>
+    </nav>
+  </header>
+
+  <main>
+    <div id="notification" class="vellum-banner vellum-hidden" role="status" aria-live="polite"></div>
+
+    <section id="search-section">
+      <h2>Search Catalogs (Offline)</h2>
+      <form id="search-form" autocomplete="off">
+        <div class="vellum-grid">
+          <div>
+            <label for="search-q">Query or Identifier</label>
+            <input id="search-q" name="q" type="search" placeholder="Title, keywords, DOI, ISBN, arXiv ID, or hash">
+          </div>
+          <div>
+            <label for="search-author">Author</label>
+            <input id="search-author" name="author" type="text" placeholder="Filter by author">
+          </div>
+          <div>
+            <label for="search-title">Title</label>
+            <input id="search-title" name="title" type="text" placeholder="Filter by title">
+          </div>
+          <div>
+            <label for="search-catalog">Catalog</label>
+            <select id="search-catalog" name="catalog">
+              <option value="all">All Catalogs</option>
+            </select>
+          </div>
+          <div>
+            <label for="search-limit">Limit</label>
+            <select id="search-limit" name="limit">
+              <option value="20" selected>20</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+        </div>
+        <div class="vellum-actions">
+          <button type="submit" id="search-submit">Search Offline</button>
+          <button type="button" id="search-clear">Clear</button>
+          <span id="search-summary" class="vellum-meta"></span>
+        </div>
+      </form>
+
+      <div id="results-container" class="vellum-table-wrap vellum-hidden">
+        <table>
+          <thead>
+            <tr>
+              <th>Work</th>
+              <th>Authors</th>
+              <th>Year</th>
+              <th>Catalog</th>
+              <th>Identifiers</th>
+              <th>Retrieval</th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+        <div class="vellum-pager">
+          <button type="button" id="pager-prev" disabled>Previous</button>
+          <span id="pager-info" class="vellum-meta"></span>
+          <button type="button" id="pager-next" disabled>Next</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="retrieve-section">
+      <details>
+        <summary><strong>Direct Artifact Retrieval (Explicit Network Action)</strong></summary>
+        <p class="vellum-meta">
+          Searches above are strictly offline. Retrieving an Artifact below initiates an explicit network transfer
+          and publishes the verified file into your configured Output Directory.
+        </p>
+        <form id="direct-retrieve-form" autocomplete="off">
+          <div class="vellum-grid">
+            <div>
+              <label for="retrieve-mode">Mode</label>
+              <select id="retrieve-mode" name="mode">
+                <option value="oa" selected>Open Access PDF (OpenAlex HTTPS)</option>
+                <option value="bittorrent">Selective BitTorrent (Manifest / Magnet)</option>
+              </select>
+            </div>
+            <div>
+              <label for="retrieve-identifier">Work Identifier</label>
+              <input id="retrieve-identifier" name="identifier" type="text" placeholder="DOI (e.g. 10.1038/...) or Catalog Identifier">
+            </div>
+            <div id="bt-manifest-group" class="vellum-hidden">
+              <label for="retrieve-manifest">Manifest Path or Magnet URI</label>
+              <input id="retrieve-manifest" name="manifest" type="text" placeholder="/path/to/release.torrent or magnet:?xt=urn:btih:...">
+            </div>
+            <div id="bt-file-group" class="vellum-hidden">
+              <label for="retrieve-file">File Index or Name</label>
+              <input id="retrieve-file" name="file" type="text" placeholder="0 or paper.pdf">
+            </div>
+            <div id="bt-hash-group" class="vellum-hidden">
+              <label for="retrieve-hash">Expected Hash (optional)</label>
+              <input id="retrieve-hash" name="expected_hash" type="text" placeholder="MD5, SHA-1, or SHA-256 hex">
+            </div>
+          </div>
+
+          <div id="bt-privacy-group" class="vellum-banner vellum-hidden">
+            <label>
+              <input id="retrieve-peers" type="checkbox">
+              I understand that connecting to BitTorrent swarms exposes my public IP address to trackers and peers.
+            </label>
+          </div>
+
+          <div class="vellum-actions">
+            <label>
+              <input id="retrieve-force" type="checkbox">
+              Overwrite existing file (<code>--force</code>)
+            </label>
+            <button type="submit" id="direct-retrieve-submit">Retrieve Verified Artifact</button>
+          </div>
+        </form>
+      </details>
+    </section>
+
+    <section id="catalogs-section">
+      <h2>Local Catalogs</h2>
+      <div class="vellum-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Catalog</th>
+              <th>Provider</th>
+              <th>Works</th>
+              <th>Size</th>
+              <th>Built (UTC)</th>
+            </tr>
+          </thead>
+          <tbody id="catalogs-body">
+            <tr><td colspan="5">Loading local Catalogs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="status-section">
+      <h2>Library Directory &amp; System Status</h2>
+      <div class="vellum-table-wrap">
+        <table>
+          <tbody id="status-body">
+            <tr><td>Loading status...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>
+      Vellum local UI (bound strictly to <code>127.0.0.1</code>) ·
+      Styled offline with vendored <a href="/licenses/simple-css">Simple.css (MIT)</a>
+    </p>
+  </footer>
+
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
