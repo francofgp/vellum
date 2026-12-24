@@ -1,21 +1,13 @@
 using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
-using SQLitePCL;
+using Vellum.Core.Catalogs;
 using Vellum.Core.Configuration;
 
 namespace Vellum.Core.Diagnostics;
 
 public sealed class DoctorService
 {
-    private static int s_sqliteInitialized;
-
-    public static void EnsureSqliteInitialized()
-    {
-        if (Interlocked.Exchange(ref s_sqliteInitialized, 1) == 0)
-        {
-            raw.SetProvider(new SQLite3Provider_e_sqlite3());
-        }
-    }
+    public static void EnsureSqliteInitialized() => SqliteInitializer.EnsureInitialized();
 
     public DoctorReport Run(VellumConfig config)
     {

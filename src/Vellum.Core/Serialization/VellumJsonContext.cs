@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Vellum.Core.Catalogs;
 using Vellum.Core.Configuration;
 using Vellum.Core.Diagnostics;
 using Vellum.Core.Manifests;
@@ -20,6 +21,11 @@ namespace Vellum.Core.Serialization;
 [JsonSerializable(typeof(OpenAlexOpenAccessInfo))]
 [JsonSerializable(typeof(OpenAlexLocation))]
 [JsonSerializable(typeof(RetrievalResult))]
+[JsonSerializable(typeof(CatalogInfo))]
+[JsonSerializable(typeof(CatalogListResult))]
+[JsonSerializable(typeof(CatalogImportResult))]
+[JsonSerializable(typeof(CatalogRemoveResult))]
+[JsonSerializable(typeof(ColumnMappingFile))]
 public sealed partial class VellumJsonContext : JsonSerializerContext
 {
 }
