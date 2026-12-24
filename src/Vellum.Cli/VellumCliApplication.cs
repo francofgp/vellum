@@ -8,6 +8,7 @@ using Vellum.Cli.Commands.Doctor;
 using Vellum.Cli.Commands.Manifest;
 using Vellum.Cli.Commands.Retrieval;
 using Vellum.Cli.Commands.Search;
+using Vellum.Cli.Commands.Serve;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
 using Vellum.Core.Catalogs;
@@ -72,6 +73,8 @@ public static class VellumCliApplication
         builder.Services.AddSingleton<CatalogImportCommand>();
         builder.Services.AddSingleton<CatalogRemoveCommand>();
         builder.Services.AddSingleton<CatalogCommand>();
+        builder.Services.AddSingleton<IBrowserLauncher, SystemBrowserLauncher>();
+        builder.Services.AddSingleton<ServeCommand>();
         builder.Services.AddSingleton<GetCommand>();
         builder.Services.AddSingleton<DoctorCommand>();
         builder.Services.AddSingleton<CompletionsCommand>();

@@ -1,14 +1,18 @@
 using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Parquet;
 using Parquet.Schema;
 using SharpCompress.Compressors.Xz;
 using SharpCompress.Readers;
 using Vellum.Cli;
+using Vellum.Cli.Commands.Serve;
 using Vellum.Cli.Infrastructure;
 using Vellum.Core.Abstractions;
 using Vellum.Core.Bencode;
@@ -41,6 +45,7 @@ try
     await VerifyManifestAndRetrievalSmokeAsync(tempDir);
     await VerifyCatalogCliSmokeAsync(tempDir);
     await VerifyParquetAndArxivCatalogCliSmokeAsync(tempDir);
+    await VerifyServeWebUiSmokeAsync(tempDir);
 
     if (verifyStaticSqlite)
     {
@@ -55,7 +60,7 @@ try
 
     var staticModeLabel = verifyStaticSqlite ? "static-linked" : "bundled";
     Console.WriteLine(
-        $"AOT smoke OK: SQLite {sqliteVersion} ({staticModeLabel}) FTS5+BM25, Parquet.Net columnar (Snappy+Zstd), SharpCompress XZ+TarGz, CLI completions, catalog, search, manifest, and get verified.");
+        $"AOT smoke OK: SQLite {sqliteVersion} ({staticModeLabel}) FTS5+BM25, Parquet.Net columnar (Snappy+Zstd), SharpCompress XZ+TarGz, CLI completions, catalog, search, manifest, get, and serve UI verified.");
     return 0;
 }
 catch (Exception ex)
@@ -71,6 +76,83 @@ finally
     }
     catch (IOException)
     {
+    }
+}
+
+static async Task VerifyServeWebUiSmokeAsync(string tempDir)
+{
+    var urlTcs = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    using var serveStdout = new StringWriter();
+    using var serveStderr = new StringWriter();
+
+    var serveTask = VellumCliApplication.RunAsync(
+        ["serve", "--port", "0", "--open", "--data-dir", tempDir],
+        new ConsoleStreams(serveStdout, serveStderr, true, true, true),
+        configureServices: services => services.Replace(
+            ServiceDescriptor.Singleton<IBrowserLauncher>(new SmokeBrowserLauncher(urlTcs))),
+        cancellationToken: serverCts.Token);
+
+    var boundUri = await urlTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    using var http = new HttpClient { BaseAddress = boundUri };
+
+    try
+    {
+        var html = await http.GetStringAsync("/");
+        if (!html.Contains("/assets/simple.min.css", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("serve GET / missing simple.min.css reference.");
+        }
+
+        var css = await http.GetStringAsync("/assets/simple.min.css");
+        if (css.Length < 2000)
+        {
+            throw new InvalidOperationException("serve GET /assets/simple.min.css returned unexpectedly short CSS.");
+        }
+
+        var statusJson = await http.GetStringAsync("/api/status");
+        var status = JsonSerializer.Deserialize(statusJson, VellumJsonContext.Default.WebStatusResponse);
+        if (status is null || !status.Healthy || !status.Fts5Available)
+        {
+            throw new InvalidOperationException($"serve GET /api/status unhealthy: {statusJson}");
+        }
+
+        var searchJson = await http.GetStringAsync("/api/search?q=shannon");
+        var search = JsonSerializer.Deserialize(searchJson, VellumJsonContext.Default.SearchResult);
+        if (search is null || search.TotalReturned < 1)
+        {
+            throw new InvalidOperationException($"serve GET /api/search returned no hits: {searchJson}");
+        }
+
+        using var foreignReq = new HttpRequestMessage(HttpMethod.Get, "/api/status");
+        foreignReq.Headers.Host = $"evil.example:{boundUri.Port}";
+        using var foreignResp = await http.SendAsync(foreignReq);
+        if (foreignResp.StatusCode != HttpStatusCode.Forbidden)
+        {
+            throw new InvalidOperationException($"Expected 403 for foreign Host, got {foreignResp.StatusCode}.");
+        }
+
+        using var csrfReq = new HttpRequestMessage(HttpMethod.Post, "/api/retrieve")
+        {
+            Content = new StringContent("{\"mode\":\"oa\",\"identifier\":\"10.1000/test\"}", Encoding.UTF8, "application/json")
+        };
+        csrfReq.Headers.TryAddWithoutValidation("Origin", "https://evil.example");
+        using var csrfResp = await http.SendAsync(csrfReq);
+        if (csrfResp.StatusCode != HttpStatusCode.Forbidden)
+        {
+            throw new InvalidOperationException($"Expected 403 for cross-origin POST, got {csrfResp.StatusCode}.");
+        }
+    }
+    finally
+    {
+        await serverCts.CancelAsync();
+    }
+
+    var exitCode = await serveTask;
+    if (exitCode != CliExitCodes.Success || serveStdout.ToString().Length > 0)
+    {
+        throw new InvalidOperationException(
+            $"serve exited with {exitCode}. stdout={serveStdout} stderr={serveStderr}");
     }
 }
 
@@ -921,5 +1003,15 @@ static void VerifySharpCompressXzAndGzip()
     {
         throw new InvalidOperationException(
             $"SharpCompress ReaderFactory tar.gz extraction mismatch. Actual: {extractedTarText}");
+    }
+}
+
+sealed class SmokeBrowserLauncher(TaskCompletionSource<Uri> tcs) : IBrowserLauncher
+{
+    public bool TryOpen(Uri url, out string? errorMessage)
+    {
+        tcs.TrySetResult(url);
+        errorMessage = null;
+        return true;
     }
 }

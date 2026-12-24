@@ -1,0 +1,130 @@
+/* Vellum overrides over vendored MIT Simple.css (v2.3.7):
+ * widens main column to ~72rem for bibliographic Catalog tables and adds compact badges/controls. */
+
+body {
+  grid-template-columns: 1fr min(72rem, 94%) 1fr;
+}
+
+header {
+  padding-bottom: 1rem;
+}
+
+.vellum-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.vellum-topbar h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.vellum-subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--text-light);
+  font-size: 0.95rem;
+}
+
+.vellum-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.vellum-grid label {
+  display: block;
+  font-size: 0.85rem;
+  margin-bottom: 0.2rem;
+}
+
+.vellum-grid input,
+.vellum-grid select {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.vellum-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+
+.vellum-table-wrap {
+  overflow-x: auto;
+}
+
+.vellum-table-wrap table {
+  width: 100%;
+  font-size: 0.92rem;
+}
+
+.vellum-table-wrap th,
+.vellum-table-wrap td {
+  vertical-align: top;
+}
+
+.vellum-badge {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.3rem;
+  border: 1px solid var(--border);
+  background: var(--accent-bg);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  margin-right: 0.25rem;
+}
+
+.vellum-badge-ok {
+  border-color: #2e7d32;
+}
+
+.vellum-badge-warn {
+  border-color: #b26a00;
+}
+
+.vellum-meta {
+  color: var(--text-light);
+  font-size: 0.84rem;
+  margin-top: 0.2rem;
+  word-break: break-word;
+}
+
+.vellum-banner {
+  padding: 0.75rem 1rem;
+  border-radius: var(--standard-border-radius);
+  border: 1px solid var(--border);
+  background: var(--accent-bg);
+  margin: 0.75rem 0;
+}
+
+.vellum-banner-error {
+  border-color: #c62828;
+}
+
+.vellum-banner-ok {
+  border-color: #2e7d32;
+}
+
+.vellum-btn-small {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.82rem;
+  margin: 0.15rem 0.25rem 0.15rem 0;
+}
+
+.vellum-pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.vellum-hidden {
+  display: none;
+}

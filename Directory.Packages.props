@@ -5,7 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="Mono.Nat" Version="3.0.4" />
     <PackageVersion Include="MonoTorrent" Version="3.0.2" />
     <PackageVersion Include="Parquet.Net" Version="6.1.0" />

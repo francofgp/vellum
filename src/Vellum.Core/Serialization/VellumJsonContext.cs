@@ -5,6 +5,7 @@ using Vellum.Core.Diagnostics;
 using Vellum.Core.Federation;
 using Vellum.Core.Manifests;
 using Vellum.Core.Retrieval;
+using Vellum.Core.Web;
 
 namespace Vellum.Core.Serialization;
 
@@ -32,6 +33,9 @@ namespace Vellum.Core.Serialization;
 [JsonSerializable(typeof(ColumnMappingFile))]
 [JsonSerializable(typeof(SearchHit))]
 [JsonSerializable(typeof(SearchResult))]
+[JsonSerializable(typeof(WebStatusResponse))]
+[JsonSerializable(typeof(WebRetrieveRequest))]
+[JsonSerializable(typeof(WebErrorResponse))]
 public sealed partial class VellumJsonContext : JsonSerializerContext
 {
 }
